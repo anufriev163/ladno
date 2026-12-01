@@ -53,3 +53,7 @@ Frontend editing now starts in `src/`: shell, stylesheet, catalog and recipes, p
 The durable job and browser day-by-day compatibility path now send up to six recent canonical ingredient combinations (bounded to 190 characters) to guide variety. Repeat combinations are reported as an informational metric in the menu; they are not hard failures, because limited budgets and exclusions may make repetitions reasonable. The Worker rejects oil-only recipes. These changes do not certify nutritional adequacy or prove improved live model quality; real provider acceptance remains required.
 
 No production deploy or paid request was performed.
+
+## v12: user-supplied local quotations and exact cart totals
+
+The shopping screen supports one explicitly selected retailer and city/area with user-entered price per package or weighted quantity. Quotations are local-only, valid for seven days, scoped to a selected store, and clearly labeled as manual. Changing scope requires confirmation and clears the previous book. No region/address is sent to the model; only the calculation rate and purchase unit are included. Expired quotations revert to reference/estimated prices. This is not a live regional retailer integration or stock check. Cart and server validation round each line to kopecks, then sum integer kopecks. The public reference freshness is based on the observed date, not the date a record was checked. Production deployment remains blocked pending staging and live acceptance.
