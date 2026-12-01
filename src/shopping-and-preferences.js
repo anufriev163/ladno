@@ -2,7 +2,7 @@ let catalogURL='',catalogAddress='',catalogBusy=false,catalogError='',catalogRes
 const inCatalog=()=>false;
 const PRICE_BOOK_MAX=120,PRICE_QUOTE_TTL=7*86400000;
 function validLocalQuote(k,row,now=Date.now()){
- return Object.hasOwn(food,k)&&row&&typeof row==='object'&&row.unit===(food[k][4]||'г')&&Number.isInteger(row.pack)&&row.pack>=1&&row.pack<=5000&&Number.isSafeInteger(row.cents)&&row.cents>=1&&row.cents<=500000&&typeof row.weighted==='boolean'&&(!row.weighted||row.unit!=='шт')&&Number.isFinite(row.updated)&&row.updated>0&&row.updated<=now;
+ return Object.hasOwn(food,k)&&row&&typeof row==='object'&&row.unit===(food[k][4]||'г')&&Number.isInteger(row.pack)&&row.pack>=1&&row.pack<=5000&&Number.isSafeInteger(row.cents)&&row.cents>=1&&row.cents<=500000&&row.cents/100*(row.unit==='шт'?1:1000)/row.pack>=0.01&&row.cents/100*(row.unit==='шт'?1:1000)/row.pack<=100000&&typeof row.weighted==='boolean'&&(!row.weighted||row.unit!=='шт')&&Number.isFinite(row.updated)&&row.updated>0&&row.updated<=now;
 }
 function sanitizePriceBook(raw){
  const book=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
@@ -55,7 +55,7 @@ function priceEditorAction(action){
  }else if(action==='price-save'){
   if(read('local-price-store')?.value!==s.localPriceBook.store||read('local-price-city')?.value.trim()!==s.localPriceBook.city){priceEditorError='Сначала сохраните магазин и город.';render();return}
   const id=read('local-price-id')?.value,pack=read('local-price-pack')?.valueAsNumber,price=read('local-price-value')?.valueAsNumber,cents=Math.round(price*100);
-  if(!Number.isFinite(price)||Math.abs(price*100-cents)>1e-6||!setLocalQuote(id,pack,cents,!!read('local-price-weight')?.checked)){priceEditorError='Укажите цену от 0,01 до 5000 ₽ и целое количество от 1 до 5000.';render();return}
+  if(!Number.isFinite(price)||Math.abs(price*100-cents)>1e-6||!setLocalQuote(id,pack,cents,!!read('local-price-weight')?.checked)){priceEditorError='Укажите допустимую цену от 0,01 до 5000 ₽ и целое количество от 1 до 5000. Цена за кг/л или штуку должна быть от 0,01 до 100 000 ₽.';render();return}
  }else if(action==='price-remove'){delete s.localPriceBook.rows[priceEditorId]}
  // Never silently cancel a durable job. It retains its original price fingerprint.
  clearWeeklyResume();save();render();
