@@ -66,6 +66,12 @@ const canonicalFood={"oats":{"name":"Овсяные хлопья","unit":"г"},"
 const canonicalIdentity=(id,row)=>{const entry=canonicalFood[id]||expandedCatalog[id];return !!entry&&normalizeFood(row.name)===normalizeFood(entry.name)&&row.unit===(entry.unit||'г')};
 const normalizeFood=x=>String(x).toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^а-яa-z0-9]+/g,' ').trim();
 const heatRequired=k=>['chicken','fish','turkey','pork','egg','rice','buck','pasta','potato','lentil','flour','millet'].includes(k)||expandedCatalog[k]?.heat===true;
+const canonicalLimits={"oats":{"serving":110,"daily":130,"weekly":650},"rice":{"serving":120,"daily":130,"weekly":650},"buck":{"serving":120,"daily":130,"weekly":650},"pasta":{"serving":130,"daily":150,"weekly":700},"potato":{"serving":320,"daily":400,"weekly":2200},"carrot":{"serving":180,"daily":220,"weekly":1100},"onion":{"serving":80,"daily":110,"weekly":550},"tomato":{"serving":240,"daily":320,"weekly":1600},"cucumber":{"serving":240,"daily":320,"weekly":1600},"cabbage":{"serving":280,"daily":330,"weekly":1500},"apple":{"serving":200,"daily":300,"weekly":1400},"banana":{"serving":200,"daily":260,"weekly":1200},"berries":{"serving":180,"daily":220,"weekly":1000},"egg":{"serving":3,"daily":4,"weekly":18},"chicken":{"serving":250,"daily":350,"weekly":1600},"fish":{"serving":250,"daily":350,"weekly":1400},"milk":{"serving":350,"daily":650,"weekly":3500},"curd":{"serving":250,"daily":350,"weekly":1600},"yogurt":{"serving":300,"daily":450,"weekly":2400},"cheese":{"serving":75,"daily":100,"weekly":420},"oil":{"serving":20,"daily":40,"weekly":200},"flour":{"serving":100,"daily":120,"weekly":500},"lentil":{"serving":110,"daily":150,"weekly":550},"beans":{"serving":200,"daily":250,"weekly":1000},"bread":{"serving":120,"daily":220,"weekly":1200},"mushroom":{"serving":200,"daily":260,"weekly":1100},"broccoli":{"serving":250,"daily":330,"weekly":1500},"cookie":{"serving":30,"daily":45,"weekly":120},"chocolate":{"serving":15,"daily":25,"weekly":75},"strawberry":{"serving":150,"daily":200,"weekly":600},"turkey":{"serving":250,"daily":350,"weekly":1400},"pork":{"serving":220,"daily":300,"weekly":1100},"chickpea":{"serving":200,"daily":250,"weekly":1000},"peas":{"serving":200,"daily":250,"weekly":1100},"kefir":{"serving":350,"daily":500,"weekly":2400},"beet":{"serving":220,"daily":300,"weekly":1400},"orange":{"serving":200,"daily":300,"weekly":1400},"millet":{"serving":110,"daily":130,"weekly":650}};
+function ingredientLimit(id,kind,days=7){
+ const l=canonicalLimits[id]||expandedCatalog[id]?.limits;
+ if(!l)return 0;
+ return kind==='servingQuantityLimits'?l.serving:kind==='dailyQuantityLimits'?l.daily:Math.max(l.serving,Math.ceil(l.weekly*days/7));
+}
 function customLimit(id,kind,days){const l=expandedCatalog[id]?.limits||{serving:200,daily:300,weekly:1400};return kind==='servingQuantityLimits'?l.serving:kind==='dailyQuantityLimits'?l.daily:Math.max(l.serving,Math.ceil(l.weekly*days/7))}
 const meals=new Set(['Завтрак','Обед','Ужин','Перекусы']);
 const allergenIds={Молоко:['milk','curd','yogurt','cheese','kefir'],Яйца:['egg'],Глютен:['oats','flour','pasta','bread'],Рыба:['fish']};
@@ -111,13 +117,13 @@ function validInput(d){const p=d?.profile,c=d?.catalog;if(!p||!c||Array.isArray(
  if(!['store','goal','diet','style'].every(k=>str(p[k]))||!['stores','likes','customDislikes','equipment','allergies','dislikes','dislikeNames','pantry'].every(k=>arr(p[k],60)))return false;
  if(p.allergies.some(name=>!Object.hasOwn(allergenIds,name)&&!['Орехи','Арахис','Соя','Кунжут','Морепродукты'].includes(name)&&!Object.values(canonicalFood).some(row=>normalizeFood(row.name)===normalizeFood(name))))return false;
  if(!p.equipment.every(e=>['Плита','Духовка','Микроволновка','Блендер','Мультиварка','Аэрогриль'].includes(e)))return false;
- if(!Object.entries(c).every(([k,v])=>knownId(k)&&v&&str(v.name,100)&&!!v.name.trim()&&canonicalIdentity(k,v)&&(validNum(v.price,0.01,100000)||(customId(k)&&v.price===null&&v.package===1))&&validNum(v.package,1,100000)&&['г','мл','шт'].includes(v.unit)&&(!customId(k)||(d.mode==='generate'&&!p.allergies.length&&['Без ограничений','Сбалансированное'].includes(p.diet)&&v.unit==='г'))))return false;
+ if(!Object.entries(c).every(([k,v])=>knownId(k)&&v&&Number.isInteger(v.package)&&str(v.name,100)&&!!v.name.trim()&&canonicalIdentity(k,v)&&(validNum(v.price,0.01,100000)||(customId(k)&&v.price===null&&v.package===1))&&validNum(v.package,1,100000)&&['г','мл','шт'].includes(v.unit)&&(!customId(k)||(d.mode==='generate'&&!p.allergies.length&&['Без ограничений','Сбалансированное'].includes(p.diet)&&v.unit==='г'))))return false;
  if(!Array.isArray(p.weeklyExtras)||p.weeklyExtras.length>40||p.weeklyExtras.some(x=>!x||!str(x.name,100)||!validNum(x.quantity,1,100000)||!['г','мл','шт'].includes(x.unit)||!(x.price===null||validNum(x.price,0,1000000))))return false;
  if(!validNum(p.weeklyExtrasKnownCost,0,40000000)||!validNum(p.weeklyExtrasUnknownPrices,0,40))return false;
- for(const k of ['quantityLimits','dailyQuantityLimits','servingQuantityLimits'])if(!p[k]||typeof p[k]!=='object'||Object.keys(p[k]).length>120||!Object.entries(p[k]).every(([id,n])=>knownId(id)&&validNum(n,1,10000)&&(!customId(id)||n<=customLimit(id,k,p.days.length))))return false;
+ for(const k of ['quantityLimits','dailyQuantityLimits','servingQuantityLimits'])if(!p[k]||typeof p[k]!=='object'||Object.keys(p[k]).length>120||!Object.entries(p[k]).every(([id,n])=>knownId(id)&&Number.isInteger(n)&&validNum(n,1,ingredientLimit(id,k,customId(id)?p.days.length:7))))return false;
  if(Object.keys(c).some(k=>!Object.hasOwn(p.servingQuantityLimits,k)||!Object.hasOwn(p.dailyQuantityLimits,k)||!Object.hasOwn(p.quantityLimits,k)||customId(k)&&p.dislikes.includes(k)))return false;
  if(p.packageRemainders!==undefined&&(d.mode!=='generate'||!p.packageRemainders||typeof p.packageRemainders!=='object'||Array.isArray(p.packageRemainders)||!Object.entries(p.packageRemainders).every(([k,n])=>Object.hasOwn(c,k)&&c[k].price!==null&&validNum(n,0,c[k].package))))return false;
- if(p.personal!=null){const v=p.personal;if(!v||typeof v!=='object'||!validNum(v.age,18,120)||!(v.height===null||validNum(v.height,100,250))||!(v.weight===null||validNum(v.weight,30,350))||!str(v.activity)||v.adultOnly!==true)return false}
+ if(p.personal!=null)return false;
  if(p.wishes!==undefined&&(!arr(p.wishes,40)||p.wishes.some(x=>!x.trim()||x.length>100)))return false;
  if(d.mode!==undefined&&!['select','generate'].includes(d.mode))return false;
  if(d.recipeSteps!==undefined&&(d.mode!=='generate'||typeof d.recipeSteps!=='boolean'))return false;
@@ -289,7 +295,7 @@ async function runMenu(data,env,ip,diagnostic=false,signal){
    const p=data.profile;
    // Explicit allowlist: do not forward unknown keys or unsolicited personal data.
    const profile=Object.fromEntries(['adults','children','servings','budget','days','meals','store','stores','goal','diet','style','equipment','likes','wishes','customDislikes','allergies','dislikes','dislikeNames','pantry','packageRemainders','quantityLimits','dailyQuantityLimits','servingQuantityLimits'].map(k=>[k,p[k]]));
-   if(!p.children&&p.personal)profile.personal={age:p.personal.age,height:p.personal.height,weight:p.personal.weight,activity:p.personal.activity,adultOnly:true};
+   // Optional biometrics are local-only; never forward them to the model.
    if(p.children)profile.goal='Обычное питание';
    const catalog=Object.fromEntries(Object.entries(data.catalog).map(([k,v])=>[k,{name:v.name,price:v.price,package:v.package,unit:v.unit}]));
    const candidates=(data.candidates||[]).map(x=>({id:x.id,name:x.name,type:x.type,time:x.time,ingredients:x.ingredients}));
@@ -508,7 +514,7 @@ export default {
   }
   const session=sessionConfig(env);
   const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v9',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v10',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
@@ -522,7 +528,7 @@ export default {
    if(action==='start'||action==='retry'){
     if(!diagnostic){try{if(!await verifySession(req,env))return send({code:'VERIFY_REQUIRED'},403)}catch{return send({code:'VERIFY_UNAVAILABLE'},503)}}
     const payload=body.payload;
-    if(action==='start'&&(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined))return send({code:'INVALID_PROFILE'},400);
+    if(action==='start'&&(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined||Object.entries(payload.profile.quantityLimits).some(([id,n])=>n>ingredientLimit(id,'quantityLimits',payload.profile.days.length))))return send({code:'INVALID_PROFILE'},400);
    }
    try{
     const owner=await quotaIdentity(req,env);
