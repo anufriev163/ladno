@@ -18,3 +18,11 @@ class_name = "MenuQuota"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MenuQuota"]
+
+[[durable_objects.bindings]]
+name = "MENU_JOB"
+class_name = "MenuJob"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["MenuJob"]
