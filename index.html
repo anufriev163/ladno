@@ -696,7 +696,7 @@ function priceStatus(k){const x=priceMeta[k];if(!x)return customId(k)?'unknown':
 function wishKey(name){const n=norm(name);if(/^(печенье|печеньки|печенька|печенья|печенек)$/.test(n))return 'cookie';if(/^(шоколад|шоколадка)$/.test(n))return 'chocolate';if(/^(клубника|клубнику|клубники)$/.test(n))return 'strawberry';const aliases={груши:'user_01b55e0v',мандарины:'user_01b0fnlb',лимоны:'user_01ca56fr',сливы:'user_01rqs719',говяжийфарш:'user_010zm8xy',молоко:'milk',яблоко:'apple',яблоки:'apple',банан:'banana',бананы:'banana',курица:'chicken',индейка:'turkey',свинина:'pork',нут:'chickpea',горох:'peas',горошек:'peas',апельсин:'orange',свекла:'beet',куриноефиле:'chicken',яйцо:'egg',яйца:'egg',помидор:'tomato',огурец:'cucumber'};return (Object.hasOwn(aliases,n.replace(/ /g,''))?aliases[n.replace(/ /g,'')]:null)||Object.keys(food).find(k=>norm(food[k][0])===n)||null}
 function wishKeys(){return [...new Set(s.extras.filter(x=>x.enabled!==false).map(x=>wishKey(x.name)).filter(Boolean))]}
 function productExcluded(k){return s.dislikes.includes(k)||s.weekDislikes.includes(k)||s.weekCustomDislikes.some(n=>wishKey(n)===k)||s.customDislikes.some(n=>wishKey(n)===k)||customId(k)&&!activeCustom.has(k)}
-function customAllowed(k){return activeCustom.has(k)&&!s.allergies.length&&!s.customAllergies.length&&['Без ограничений','Сбалансированное'].includes(s.diet)}
+function customAllowed(k){return activeCustom.has(k)&&Object.hasOwn(expandedCatalog,k)&&!s.allergies.length&&!s.customAllergies.length&&['Без ограничений','Сбалансированное'].includes(s.diet)}
 function wishSafe(k){if(!k||!food[k]||productExcluded(k)||customAllergenKeys().includes(k))return false;if((s.allergies.length||s.customAllergies.length)&&['cookie','chocolate'].includes(k))return false;if(!['Без ограничений','Сбалансированное'].includes(s.diet)&&['cookie','chocolate'].includes(k))return false;if(s.diet==='Низкоуглеводное'&&k==='strawberry')return false;return !nameBlocked(food[k][0])&&!s.dislikes.includes(k)}
 function wishUsed(plan=s.plan,list=recipes){return new Set(plan.flatMap(p=>Object.keys(list[p.id]?.ingredients||{})))}
 function omittedWishes(plan=s.plan,list=recipes){const used=wishUsed(plan,list);return s.extras.filter(x=>x.enabled!==false&&!used.has(wishKey(x.name)))}
@@ -710,7 +710,7 @@ let catalogURL='',catalogAddress='',catalogBusy=false,catalogError='',catalogRes
 const inCatalog=()=>false;
 const selectedProduct=k=>{let p=inCatalog()?s.priceItems?.[k]:null;return p&&p.store===s.priceStoreId&&Date.now()-p.updated<6*3600000?p:null};
 const allCatalogPrices=()=>inCatalog()&&basket().length>0&&basket().every(x=>x.product);
-const priceLabel=()=> 'ориентировочные цены';
+const priceLabel=()=> 'ориентировочные цены по справочнику Пятёрочки и оценкам';
 function safe5ka(url){try{let u=new URL(url);return u.protocol==='https:'&&(u.hostname==='5ka.ru'||u.hostname.endsWith('.5ka.ru'))?u.href:''}catch{return ''}}
 async function catalogCall(name,args){
  let u=new URL(catalogURL);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('Нужен HTTPS-адрес разрешённого MCP-каталога без ключей.');
@@ -856,7 +856,7 @@ function auditPlan(plan,list=recipes,full=true){
   const r=p&&list[p.id];if(!r||!s.days.includes(p.day)||!s.meals.includes(p.meal)||r.type!==p.meal)return 'Не найден подходящий рецепт';
   const slot=p.day+'|'+p.meal;if(seen.has(slot))return 'Повтор приёма пищи';seen.add(slot);
   const err=portionIssue(r);if(err)return err;if(!allowed(r))return 'Блюдо не соответствует ограничениям';
-  if(p.id>=builtinCount&&s.source!=='local'&&(s.allergies.length||s.customAllergies.length)&&!r.verifiedSteps)return 'Нужно заново проверить шаги приготовления с учётом аллергии';
+  if(p.id>=builtinCount&&s.source!=='local'&&!r.verifiedSteps)return 'Нужно заново проверить шаги приготовления';
   const day=byDay[p.day]||(byDay[p.day]={});
   for(const [k,v] of Object.entries(r.ingredients)){
    totals[k]=(totals[k]||0)+v;day[k]=(day[k]||0)+v;
@@ -923,7 +923,7 @@ recipes.splice(builtinCount);s.plan=applyWishes(best);delete s.weeklyBackup;s.ai
 const CLOUD_API='https://ladno.anufrievdenis1996-4f6.workers.dev';
 const RAILWAY_API='https://ladno-production.up.railway.app';
 const API_BASES=[CLOUD_API,...new Set([location.hostname.endsWith('.github.io')?RAILWAY_API:location.origin,RAILWAY_API])].filter((v,i,a)=>a.indexOf(v)===i);
-const weeklyResumeKey='ladno-weekly-v1',weeklyResumeLifetime=30*60*1000;
+const weeklyResumeKey='ladno-weekly-v1',weeklyResumeLifetime=48*60*60*1000;
 function resumeIsCurrent(value){return typeof value?.fingerprint==='string'&&Number.isInteger(value.next)&&value.next>0&&value.next<s.days.length&&Number.isFinite(value.checkedAt)&&Date.now()-value.checkedAt>=0&&Date.now()-value.checkedAt<weeklyResumeLifetime&&Array.isArray(value.accepted?.recipes)&&Array.isArray(value.accepted?.plan)}
 function readWeeklyResume(){try{const stored=JSON.parse(localStorage.getItem(weeklyResumeKey)||'null');if(resumeIsCurrent(stored))return stored;localStorage.removeItem(weeklyResumeKey)}catch{}return {}}
 function storeWeeklyResume(){try{if(resumeIsCurrent(weeklyResume))localStorage.setItem(weeklyResumeKey,JSON.stringify(weeklyResume));else localStorage.removeItem(weeklyResumeKey)}catch{}}
@@ -946,7 +946,7 @@ function cleanAIRecipe(raw){
  if(Object.keys(ingredients).some(heatRequired)&&!raw.equipment.some(k=>['Плита','Духовка','Микроволновка','Мультиварка','Аэрогриль'].includes(k)))throw Error('Для блюда нужна термообработка.');
  const safeText=x=>x.replace(/[<>&]/g,'').trim();
  const rr={name:safeText(raw.name),type:raw.type,icon:({'Завтрак':'🥣','Обед':'🍲','Ужин':'🍽','Перекусы':'🍎'})[raw.type],time:raw.time,ingredients,method:safeText(raw.method),equipment:raw.equipment,verifiedSteps:raw.verifiedSteps===true};
- if((s.allergies.length||s.customAllergies.length)&&!rr.verifiedSteps)throw Error('Для этого рецепта нельзя проверить шаги приготовления с учётом аллергии.');
+ if(!rr.verifiedSteps)throw Error('Для этого рецепта не удалось проверить шаги приготовления.');
  if(!allowed(rr))throw Error('ИИ предложил блюдо с запрещённым ингредиентом.');
  return rr;
 }
@@ -970,8 +970,8 @@ async function serverCapability(signal){
    const r=await timedFetch(base+'/version',{cache:'no-store',credentials:'omit',redirect:'error'},10000,signal);
    if(!r.ok)continue;const v=await r.json();
    if(v?.ready!==true)continue;
-   if(v.api>=3&&v.capabilities?.includes('generate-recipes')&&Array.isArray(v.foodIds)&&v.foodIds.length)return {mode:'generate',foodIds:new Set(v.foodIds),base,customProducts:v.capabilities.includes('custom-products'),zeroBudget:v.capabilities.includes('zero-budget'),weeklyPackageBudget:v.capabilities.includes('weekly-package-budget'),recipeSteps:v.capabilities.includes('structured-recipe-steps')};
-   if(base!==CLOUD_API&&(v.api===2||v.api===3))return {mode:'legacy',foodIds:originalFoodIds,base};
+   if(v.api>=3&&v.capabilities?.includes('generate-recipes')&&v.capabilities.includes('structured-recipe-steps')&&Array.isArray(v.foodIds)&&v.foodIds.length)return {mode:'generate',foodIds:new Set(v.foodIds),base,customProducts:v.capabilities.includes('custom-products'),zeroBudget:v.capabilities.includes('zero-budget'),weeklyPackageBudget:v.capabilities.includes('weekly-package-budget'),recipeSteps:v.capabilities.includes('structured-recipe-steps')};
+   // Do not downgrade to a backend without structured recipe validation.
   }catch{}
  }
  return {mode:'local'};
@@ -1261,7 +1261,7 @@ function shopping(){
  const referenced=b.filter(x=>priceStatus(x.k)==='reference').length,stale=b.filter(x=>priceStatus(x.k)==='stale').length;
  const freshValue=b.reduce((n,x)=>n+(priceStatus(x.k)==='reference'?(x.price||0):0),0),coverage=cost>0?Math.min(100,Math.round(freshValue/cost*100)):0;
  const budgetText=overBudget?(unpriced?'По известным ценам выше бюджета на ':'Выше бюджета на ')+money(cost-s.budget):unpriced?'Бюджет проверен по известной части списка':'Примерный остаток '+money(s.budget-cost);
- const sources='<details class="info-details"><summary>Источники цен</summary><p>'+coverage+'% расчётной суммы · '+referenced+' из '+b.length+' позиций имеют ценовой ориентир из каталога пятёрочки за последние 7 дней. '+(stale?stale+' позиций — более старые ориентиры. ':'')+'остальные — расчётные оценки. регион, наличие и цена на кассе не проверены.</p></details>';
+ const sources='<details class="info-details"><summary>Источники цен</summary><p>'+coverage+'% расчётной суммы · '+referenced+' из '+b.length+' позиций имеют ценовой ориентир из каталога пятёрочки за последние 7 дней. '+(stale?stale+' позиций — более старые ориентиры. ':'')+'остальные — расчётные оценки. выбор магазина не изменяет эти цены. регион, наличие и цена на кассе не проверены.</p></details>';
  app.innerHTML=head(false)+'<main class="tab-content shopping-page"><h1>Список покупок</h1>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small>Ориентировочно</small><div class="amount">'+priceTotal()+'</div></div><p class="budget-note">'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p>'+(overBudget?'<button class="link budget-adjust" data-act="budget-edit">Изменить бюджет</button>':'')+'</div><section class="shopping-items" aria-label="Продукты">'+
  ((s.allergies.length||s.customAllergies.length)?'<p class="small-note allergy-shopping-note" role="note">Проверьте состав и следы аллергенов на каждой упаковке.</p>':'')+'<div class="section-heading checklist-heading"><div><h2>Продукты</h2><span class="check-count">'+done+' из '+b.length+' куплено</span></div><button class="secondary copy-button" data-act="copy" aria-label="Скопировать список">Копировать</button></div>'+
  cats.map(cat=>'<section class="grocery-group"><h3>'+esc(cat)+'</h3>'+b.filter(x=>x.cat===cat).map(x=>'<div class="grocery '+(s.checked.includes(x.k)?'done':'')+'"><label class="grocery-check"><input type="checkbox" data-check="'+esc(x.k)+'" '+(s.checked.includes(x.k)?'checked':'')+'><span><b class="itemname">'+esc(x.name)+'</b><small class="quantity">'+qty(x.buy,x.unit)+(x.product?' · '+x.packs+' уп.':'')+'</small></span></label><span class="price">'+(x.price===null?'Цена неизвестна':money(x.price))+(priceStatus(x.k)==='estimate'?'<small class="price-origin">оценка</small>':priceStatus(x.k)==='stale'?'<small class="price-origin">старая цена</small>':'')+'</span>'+(x.product?.url?'<a class="product-link" href="'+esc(x.product.url)+'">Открыть товар →</a>':'')+'</div>').join('')+'</section>').join('')+
