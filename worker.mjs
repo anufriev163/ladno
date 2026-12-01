@@ -382,7 +382,7 @@ function mergeJobPart(base,accepted,raw,part){
  return combined;
 }
 function jobPublic(j){
- return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.status==='done'?{result:j.accepted}:{})};
+ return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.status==='failed'?{canRetry:!!j.base&&(j.manualRetries||0)<1}:{}),...(j.status==='done'?{result:j.accepted}:{})};
 }
 // One active job per pseudonymous IP; token is a random 256-bit capability
 // held in the browser. No raw IP or optional biometric fields are persisted.
@@ -403,7 +403,7 @@ export class MenuJob {
     if(current&&current.expiresAt>now&&JOB_ACTIVE.has(current.status))return {status:409,data:{code:'JOB_ALREADY_ACTIVE'}};
     const day=new Date(now).toISOString().slice(0,10),previous=await tx.get('starts'),count=previous?.day===day?previous.count:0;
     if(count>=5)return {status:429,data:{code:'JOB_START_LIMIT'}};
-    const j={token,owner,base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
+    const j={token,owner,base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,manualRetries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
     await tx.put('starts',{day,count:count+1});await tx.put('job',j);
     await storage.setAlarm(now+1);
     return {status:202,data:jobPublic(j)};
@@ -423,6 +423,12 @@ export class MenuJob {
    if(JOB_ACTIVE.has(j.status)&&!this.running&&(await storage.getAlarm())===null)await storage.setAlarm(Math.max(now+1,j.retryAt||now+1));
    return json(jobPublic(j));
   }
+  if(action==='/retry'){
+   if(j.status!=='failed'||!j.base||(j.manualRetries||0)>=1)return json({code:'JOB_RETRY_UNAVAILABLE'},409);
+   const next={...j,status:'queued',code:'',retryAt:now+1,retries:0,attempt:0,waits:0,manualRetries:(j.manualRetries||0)+1,requestId:''};
+   await Promise.all([storage.put('job',next),storage.setAlarm(next.retryAt)]);
+   return json(jobPublic(next),202);
+  }
   if(action==='/cancel'||action==='/ack'){
    if(action==='/ack'&&j.status!=='done')return json({code:'JOB_NOT_READY'},409);
    await Promise.all([storage.delete('job'),storage.put('cancelled',{token,expiresAt:now+5*60*1000}),storage.setAlarm(now+JOB_TTL)]);
@@ -439,22 +445,25 @@ export class MenuJob {
   const schedule=async at=>storage.setAlarm(Math.max(Date.now()+1,at));
   const persist=async(next,at)=>{
    const current=await storage.get('job');if(!current||!sameSecret(current.token,next.token))return false;
-   await Promise.all([storage.put('job',next),schedule(at)]);return true;
+   await Promise.all([storage.put('job',next),schedule(Math.min(at,next.expiresAt))]);return true;
   };
   const finish=async(code)=>{
-   const next={...j,status:'failed',code,retryAt:0,base:null,accepted:null,requestId:''};
+   const recoverable=!['NO_INGREDIENTS','INVALID_PROFILE'].includes(code)&&(j.manualRetries||0)<1;
+   const next={...j,status:'failed',code,retryAt:0,...(recoverable?{}:{base:null,accepted:null}),requestId:''};
    await persist(next,j.expiresAt);
   };
   try{
    j=await storage.get('job');
    if(!j||j.expiresAt<=Date.now()){await Promise.all([storage.deleteAll(),storage.deleteAlarm()]);return}
    if(!JOB_ACTIVE.has(j.status)){await schedule(j.expiresAt);return}
-   if(j.retryAt>Date.now()){await schedule(j.retryAt);return}
+   if(j.retryAt>Date.now()){await schedule(Math.min(j.retryAt,j.expiresAt));return}
    // A previous alarm may have been interrupted after the provider was called.
    // Use a fresh bounded attempt after the lease rather than reusing a charged id.
    if(j.status==='running'){j.retries++;j.attempt++;j.requestId='';if(j.retries>JOB_MAX_RETRIES){await finish('JOB_INTERRUPTED');return}}
    const requestId='job_'+crypto.randomUUID().replace(/-/g,'');
    const part=jobPart(j.base,j.accepted,j.next,requestId,j.correction||'');
+   if(j.expiresAt-Date.now()<1000){await Promise.all([storage.deleteAll(),storage.deleteAlarm()]);return}
+   part.payload.timeoutMs=Math.min(part.payload.timeoutMs,j.expiresAt-Date.now());
    if(!Object.keys(part.payload.catalog).length||!validInput(part.payload)){await finish('NO_INGREDIENTS');return}
    j={...j,status:'running',requestId,retryAt:Date.now()+120000};
    if(!await persist(j,j.retryAt))return;
@@ -503,15 +512,15 @@ export default {
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
-   if(!['/api/jobs/start','/api/jobs/status','/api/jobs/cancel','/api/jobs/ack'].includes(path))return send({error:'Not found'},404);
+   if(!['/api/jobs/start','/api/jobs/status','/api/jobs/cancel','/api/jobs/ack','/api/jobs/retry'].includes(path))return send({error:'Not found'},404);
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
    let body;try{body=await readJSON(req)}catch(e){return send({code:e.message==='size'?'PAYLOAD_TOO_LARGE':'INVALID_PROFILE'},e.message==='size'?413:400)}
    if(typeof body?.token!=='string'||!/^[0-9a-f]{64}$/.test(body.token))return send({code:'INVALID_JOB'},400);
    const action=path.split('/').pop();
-   if(action==='start'){
+   if(action==='start'||action==='retry'){
     try{if(!await verifySession(req,env))return send({code:'VERIFY_REQUIRED'},403)}catch{return send({code:'VERIFY_UNAVAILABLE'},503)}
     const payload=body.payload;
-    if(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined)return send({code:'INVALID_PROFILE'},400);
+    if(action==='start'&&(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined))return send({code:'INVALID_PROFILE'},400);
    }
    try{
     const owner=await quotaIdentity(req,env);
