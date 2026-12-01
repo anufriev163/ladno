@@ -145,3 +145,46 @@ test('diagnostic jobs use a separate namespace and reserve only diagnostic quota
  await tick(job,storage);assert.deepEqual(quotaNames,['diagnostic']);
  assert.equal((await storage.get('job')).next,1);
 });
+
+test('browser reattaches to a durable job after reload without another start',async t=>{
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ const base='https://ladno.anufrievdenis1996-4f6.workers.dev';
+ const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults:1,budget:4500,days:[0,1,2,3,4,5,6],meals:['Завтрак','Обед','Ужин'],equipment:['Плита'],diet:'Без мяса',allergies:['Молоко'],dislikes:[],style:'Разнообразие'};
+ const keys=new Map([['ladno-v1',JSON.stringify(seed)]]);
+ const localStorage={getItem:k=>keys.get(k)||null,setItem:(k,v)=>keys.set(k,v),removeItem:k=>keys.delete(k)};
+ const {ids,expandedCatalog}=new Function(source.slice(0,source.indexOf('const ORIGIN='))+'\nreturn {ids,expandedCatalog};')();
+ const cap={mode:'generate',base,foodIds:new Set([...ids,...Object.keys(expandedCatalog)]),customProducts:true,zeroBudget:true,weeklyPackageBudget:true,recipeSteps:true,durableJobs:true,turnstileSiteKey:''};
+ const open=()=>{
+  const app={innerHTML:'',addEventListener(){}};
+  return new Function('document','localStorage','location','window','cap',js+'\nreturn {run:()=>durableWeekly(cap,null,()=>{}),ack:acknowledgeServerJob};')({querySelector:()=>app},localStorage,{hostname:'anufriev163.github.io',origin},{scrollTo(){}},cap);
+ };
+ let started=false,completed=false,starts=0,token,raw;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  const body=JSON.parse(options.body),action=String(url).split('/').pop();
+  if(action==='status'){
+   if(!started)return Response.json({code:'JOB_NOT_FOUND'},{status:404});
+   assert.equal(body.token,token);
+   return Response.json(completed?{status:'done',done:7,total:7,result:raw}:{status:'waiting',done:3,total:7,retryAt:Date.now()+60000});
+  }
+  if(action==='start'){
+   starts++;started=true;token=body.token;assert.match(token,/^[0-9a-f]{64}$/);
+   const payload=jobInput(body.payload);let accepted={recipes:[],plan:[],note:''};
+   for(let i=0;i<7;i++){
+    const part=jobPart(payload,accepted,i,'request-'+String(i).padStart(12,'0'));
+    const day=payload.profile.days[i],result={recipes:recipes(),plan:[0,1,2].map(id=>({day,meal:payload.profile.meals[id],id}))};
+    accepted=mergeJobPart(payload,accepted,result,part);
+   }
+   raw=accepted;
+   return Response.json({status:'waiting',done:3,total:7,retryAt:Date.now()+60000},{status:202});
+  }
+  if(action==='ack'){assert.equal(body.token,token);return Response.json({status:'acknowledged'})}
+  throw Error('unexpected request');
+ });
+ await assert.rejects(open().run(),e=>e.code==='JOB_PENDING');
+ assert.equal(starts,1);const saved=JSON.parse(keys.get('ladno-server-job-v1'));assert.equal(saved.done,3);assert.equal(saved.confirmed,true);
+ completed=true;
+ const reopened=open(),result=await reopened.run();
+ assert.equal(starts,1);assert.equal(result.plan.length,21);assert.ok(result.cost<=4500);
+ await reopened.ack(result.serverJobRef);
+ assert.equal(keys.has('ladno-server-job-v1'),false);
+});
