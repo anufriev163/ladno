@@ -510,6 +510,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .nutrition-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:8px 0 18px}
 .nutrition-metrics b{display:block;font-size:1.1rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 @media(min-width:600px){.nutrition-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
+ .security-dialog{width:min(calc(100% - 32px),440px);max-width:440px;padding:24px;border:1px solid var(--line);border-radius:var(--sheet-radius);background:var(--bg);color:var(--ink)}.security-dialog h2{margin-top:0}.security-dialog::backdrop{background:rgba(0,0,0,.45)}.security-dialog .secondary{margin-top:16px}
 </style></head><body><div id="app"></div><script>
 'use strict';
 const days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'], fullDays=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
@@ -700,7 +701,7 @@ function customAllowed(k){return activeCustom.has(k)&&Object.hasOwn(expandedCata
 function wishSafe(k){if(!k||!food[k]||productExcluded(k)||customAllergenKeys().includes(k))return false;if((s.allergies.length||s.customAllergies.length)&&['cookie','chocolate'].includes(k))return false;if(!['Без ограничений','Сбалансированное'].includes(s.diet)&&['cookie','chocolate'].includes(k))return false;if(s.diet==='Низкоуглеводное'&&k==='strawberry')return false;return !nameBlocked(food[k][0])&&!s.dislikes.includes(k)}
 function wishUsed(plan=s.plan,list=recipes){return new Set(plan.flatMap(p=>Object.keys(list[p.id]?.ingredients||{})))}
 function omittedWishes(plan=s.plan,list=recipes){const used=wishUsed(plan,list);return s.extras.filter(x=>x.enabled!==false&&!used.has(wishKey(x.name)))}
-function wishNotice(){const missing=omittedWishes();return missing.length?'<p class="small-note" role="note">не вошли в меню: '+missing.map(x=>{const k=wishKey(x.name);return esc(x.name)+' ('+(!k?'не удалось добавить':!allowed({name:food[k][0],ingredients:{[k]:1},time:0,equipment:[]})?'ограничения питания или исключённый продукт':customId(k)&&s.source==='ai'&&!s.customProductsSupported?'нужно обновление сервера':customId(k)&&s.source==='local'?'доступно только с ИИ':'не удалось включить с учётом бюджета и меню')+')'}).join(', ')+'.</p>':''}
+function wishNotice(){const missing=omittedWishes();return missing.length?'<p class="small-note" role="note">не вошли в меню: '+missing.map(x=>{const k=wishKey(x.name);return esc(x.name)+' ('+(!k?'не удалось добавить':customId(k)&&!Object.hasOwn(expandedCatalog,k)?'продукт пока не проверен в каталоге':!allowed({name:food[k][0],ingredients:{[k]:1},time:0,equipment:[]})?'ограничения питания или исключённый продукт':customId(k)&&s.source==='ai'&&!s.customProductsSupported?'нужно обновление сервера':customId(k)&&s.source==='local'?'доступно только с ИИ':'не удалось включить с учётом бюджета и меню')+')'}).join(', ')+'.</p>':''}
 let storageWarned=false;
 const app=document.querySelector('#app'), money=n=>Math.round(n).toLocaleString('ru-RU')+' ₽', esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), save=()=>{try{localStorage.setItem('ladno-v1',JSON.stringify(s))}catch{if(!storageWarned){storageWarned=true;alert('не удалось сохранить данные на устройстве. не закрывайте страницу, пока не скопируете покупки.')}}}, portions=()=>s.adults+s.childDetails.reduce((n,x)=>n+(Number.isFinite(x.portion)?x.portion:1),0), slots=()=>s.days.length*s.meals.length;
 const customAllergenKeys=()=>[...new Set(s.customAllergies.flatMap(x=>{const k=wishKey(x);return ['milk','curd','yogurt','cheese','kefir'].includes(k)?['milk','curd','yogurt','cheese','kefir']:k?[k]:[]}))];
@@ -970,7 +971,7 @@ async function serverCapability(signal){
    const r=await timedFetch(base+'/version',{cache:'no-store',credentials:'omit',redirect:'error'},10000,signal);
    if(!r.ok)continue;const v=await r.json();
    if(v?.ready!==true)continue;
-   if(v.api>=3&&v.capabilities?.includes('generate-recipes')&&v.capabilities.includes('structured-recipe-steps')&&Array.isArray(v.foodIds)&&v.foodIds.length)return {mode:'generate',foodIds:new Set(v.foodIds),base,customProducts:v.capabilities.includes('custom-products'),zeroBudget:v.capabilities.includes('zero-budget'),weeklyPackageBudget:v.capabilities.includes('weekly-package-budget'),recipeSteps:v.capabilities.includes('structured-recipe-steps')};
+   if(v.api>=3&&v.capabilities?.includes('generate-recipes')&&v.capabilities.includes('structured-recipe-steps')&&Array.isArray(v.foodIds)&&v.foodIds.length)return {mode:'generate',foodIds:new Set(v.foodIds),base,customProducts:v.capabilities.includes('custom-products'),zeroBudget:v.capabilities.includes('zero-budget'),weeklyPackageBudget:v.capabilities.includes('weekly-package-budget'),recipeSteps:v.capabilities.includes('structured-recipe-steps'),turnstileSiteKey:typeof v.turnstileSiteKey==='string'?v.turnstileSiteKey:''};
    // Do not downgrade to a backend without structured recipe validation.
   }catch{}
  }
@@ -991,11 +992,57 @@ function buildAIRequest(correction='',timeout=100000,capability={mode:'legacy',f
  if(candidates&&s.meals.some(m=>!candidates.some(r=>r.type===m)))throw Error('Нет подходящих рецептов для всех приёмов пищи.');
  return {profile,catalog,correction,requestId:requestId(),timeoutMs:Math.max(1000,Math.min(100000,timeout-2500)),...(capability.mode==='generate'?{mode:'generate',...(capability.recipeSteps?{recipeSteps:true}:{})}:{})};
 }
+let sessionCache=null,turnstileLoader=null;
+function loadTurnstile(){
+ if(window.turnstile)return Promise.resolve(window.turnstile);
+ if(!turnstileLoader)turnstileLoader=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.async=true;script.defer=true;
+  const fail=()=>{clearTimeout(timer);script.remove();turnstileLoader=null;reject(Error('Не удалось загрузить проверку безопасности.'))};
+  const timer=setTimeout(fail,15000);
+  script.onload=()=>{clearTimeout(timer);if(window.turnstile)resolve(window.turnstile);else fail()};script.onerror=fail;document.head.appendChild(script);
+ });
+ return turnstileLoader;
+}
+async function challengeToken(sitekey,signal){
+ if(signal?.aborted)throw Error('Генерация отменена.');
+ const turnstile=await loadTurnstile();
+ if(signal?.aborted)throw Error('Генерация отменена.');
+ return new Promise((resolve,reject)=>{
+  const dialog=document.createElement('dialog');dialog.className='security-dialog';
+  const heading=document.createElement('h2');heading.id='security-heading';heading.textContent='Проверка безопасности';
+  const description=document.createElement('p');description.textContent='Подтвердите, что вы человек, чтобы составить меню.';
+  const host=document.createElement('div');const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary full';cancel.textContent='Отменить';
+  dialog.setAttribute('aria-labelledby',heading.id);dialog.append(heading,description,host,cancel);document.body.appendChild(dialog);
+  let widget,settled=false;
+  const finish=(error,token)=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);if(widget!==undefined)try{turnstile.remove(widget)}catch{};dialog.remove();if(error)reject(error);else resolve(token)};
+  const abort=()=>finish(Error('Генерация отменена.'));const timer=setTimeout(()=>finish(Error('Время проверки истекло. Попробуйте снова.')),120000);
+  signal?.addEventListener('abort',abort,{once:true});cancel.onclick=abort;dialog.addEventListener('cancel',e=>{e.preventDefault();abort()});
+  try{dialog.showModal();widget=turnstile.render(host,{sitekey,action:'menu',size:'flexible',callback:token=>finish(null,token),'error-callback':()=>finish(Error('Проверка безопасности не пройдена.')),'expired-callback':()=>finish(Error('Время проверки истекло. Попробуйте снова.'))});if(settled&&widget!==undefined)try{turnstile.remove(widget)}catch{}}catch(e){finish(Error('Не удалось открыть проверку безопасности.'))}
+ });
+}
+async function menuSession(capability,signal){
+ if(!capability.turnstileSiteKey)return '';
+ if(sessionCache?.base===capability.base&&sessionCache.expires>Date.now()+120000)return sessionCache.token;
+ const token=await challengeToken(capability.turnstileSiteKey,signal);
+ const response=await timedFetch(capability.base+'/api/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},15000,signal);
+ const data=await response.json();if(!response.ok||typeof data?.session!=='string'||!Number.isFinite(data.expiresIn))throw Error('Не удалось подтвердить проверку безопасности. Попробуйте ещё раз.');
+ sessionCache={base:capability.base,token:data.session,expires:Date.now()+Math.min(1800,data.expiresIn)*1000};return sessionCache.token;
+}
+function waitForRetry(ms,signal){return new Promise((resolve,reject)=>{if(signal?.aborted){reject(Error('Генерация отменена.'));return}const abort=()=>{clearTimeout(timer);reject(Error('Генерация отменена.'))};const timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve()},ms);signal?.addEventListener('abort',abort,{once:true})})}
 async function requestAI(correction='',timeout=100000,signal,capability,prepared=null,rawOnly=false){
  const payload=prepared||buildAIRequest(correction,timeout,capability);if(!Object.keys(payload.catalog).length)throw Error('Нет продуктов, подходящих под ваши ограничения. Проверьте профиль.');let resp;
- try{resp=await timedFetch(capability.base+'/api/menu',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},Math.max(1000,timeout),signal)}
- catch(e){throw Error('Нет ответа от сервера ИИ. Проверьте интернет и попробуйте снова.')}
- if(!resp.ok){const err=await resp.json();const messages={NOT_CONFIGURED:'Сервер ИИ не настроен (ключ или хранилище лимитов).',QUOTA_UNAVAILABLE:'Сервер не смог проверить лимит запросов (Cloudflare).',PROVIDER_AUTH:'AnyModel отклонил ключ API.',PROVIDER_BALANCE:'Недостаточно средств на балансе AnyModel.',PROVIDER_LIMIT:'AnyModel ограничил число запросов. Попробуйте позже.',MODEL_UNAVAILABLE:'Модель ИИ временно недоступна.',PROVIDER_HTTP:'AnyModel вернул ошибку '+(err?.upstreamStatus||''),TIMEOUT:'ИИ не успел ответить. Попробуйте ещё раз.',PROVIDER_NETWORK:'Cloudflare не смог связаться с AnyModel.',MODEL_EMPTY:'Некорректный пустой ответ ИИ.',MODEL_JSON:'Некорректный формат ответа ИИ.',MODEL_PLAN:'Некорректный план ИИ: не прошла проверка меню.',RATE_LIMIT:'Пауза между запросами. Продолжите подбор примерно через '+Math.max(1,Math.ceil((err?.retryAfter||60)/60))+' мин.',DAILY_LIMIT:'Дневной лимит сервиса исчерпан. Подбор можно повторить завтра.'};const error=new Error(messages[err?.code]||(resp.status===400?'Сервер не принял параметры меню (400).':resp.status===422?'Некорректный ответ ИИ: не прошла проверка меню.':resp.status===429?'Лимит запросов к ИИ достигнут.':'Ошибка сервера ИИ ('+resp.status+').'));error.code=err?.code||('HTTP_'+resp.status);error.status=resp.status;error.reason=err?.reason;error.ingredient=typeof err?.ingredient==='string'&&/^[a-z][a-z0-9_]{0,30}$/.test(err.ingredient)?err.ingredient:null;error.max=Number.isSafeInteger(err?.max)?err.max:null;throw error}
+ let renewed=false,busyRetries=0;
+ for(;;){
+  const session=await menuSession(capability,signal);
+  try{resp=await timedFetch(capability.base+'/api/menu',{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Menu-Session':session}:{})},body:JSON.stringify(payload),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},Math.max(1000,timeout),signal)}
+  catch(e){if(signal?.aborted)throw Error('Генерация отменена.');throw Error('Нет ответа от сервера ИИ. Проверьте интернет и попробуйте снова.')}
+  if(resp.ok)break;
+  const err=await resp.json();
+  if(err?.code==='VERIFY_REQUIRED'&&capability.turnstileSiteKey&&!renewed){renewed=true;sessionCache=null;continue}
+  if(err?.code==='BUSY'&&busyRetries++<3){await waitForRetry(Math.min(10000,Math.max(1000,(err.retryAfter||5)*1000)),signal);continue}
+  break;
+ }
+ if(!resp.ok){const err=await resp.json();const messages={BUSY:'Сервис занят. Подбор можно продолжить чуть позже.',VERIFY_REQUIRED:'Требуется проверка безопасности.',VERIFY_UNAVAILABLE:'Проверка безопасности временно недоступна.',NOT_CONFIGURED:'Сервер ИИ не настроен (ключ или хранилище лимитов).',QUOTA_UNAVAILABLE:'Сервер не смог проверить лимит запросов (Cloudflare).',PROVIDER_AUTH:'AnyModel отклонил ключ API.',PROVIDER_BALANCE:'Недостаточно средств на балансе AnyModel.',PROVIDER_LIMIT:'AnyModel ограничил число запросов. Попробуйте позже.',MODEL_UNAVAILABLE:'Модель ИИ временно недоступна.',PROVIDER_HTTP:'AnyModel вернул ошибку '+(err?.upstreamStatus||''),TIMEOUT:'ИИ не успел ответить. Попробуйте ещё раз.',PROVIDER_NETWORK:'Cloudflare не смог связаться с AnyModel.',MODEL_EMPTY:'Некорректный пустой ответ ИИ.',MODEL_JSON:'Некорректный формат ответа ИИ.',MODEL_PLAN:'Некорректный план ИИ: не прошла проверка меню.',RATE_LIMIT:'Пауза между запросами. Продолжите подбор примерно через '+Math.max(1,Math.ceil((err?.retryAfter||60)/60))+' мин.',DAILY_LIMIT:'Дневной лимит сервиса исчерпан. Подбор можно повторить завтра.'};const error=new Error(messages[err?.code]||(resp.status===400?'Сервер не принял параметры меню (400).':resp.status===422?'Некорректный ответ ИИ: не прошла проверка меню.':resp.status===429?'Лимит запросов к ИИ достигнут.':'Ошибка сервера ИИ ('+resp.status+').'));error.code=err?.code||('HTTP_'+resp.status);error.status=resp.status;error.reason=err?.reason;error.ingredient=typeof err?.ingredient==='string'&&/^[a-z][a-z0-9_]{0,30}$/.test(err.ingredient)?err.ingredient:null;error.max=Number.isSafeInteger(err?.max)?err.max:null;throw error}
  const data=await resp.json();const answer=data?.content;
  if(typeof answer!=='string')throw Error('Не удалось составить меню.');
  let raw;try{raw=JSON.parse(answer.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{throw Error('ИИ вернул ответ не в формате JSON.')}
