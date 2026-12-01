@@ -11,20 +11,22 @@ concurrency:
   cancel-in-progress: false
 jobs:
   smoke:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - name: Verify allergy and ingredient validation
-        run: node --test tests/worker-recipes.test.mjs
+        run: node --test
       - name: Deploy existing Cloudflare worker if credentials are configured
         id: deploy
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          MENU_TEST_KEY: ${{ secrets.MENU_TEST_KEY }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$MENU_TEST_KEY" ]; then
             echo 'status=missing_credentials' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -33,8 +35,13 @@ jobs:
             exit 0
           fi
           # A token scoped to ladno can verify that Worker directly.
-          if ! curl --fail --silent --max-time 15 -o /dev/null -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/ladno/settings"; then
+          if ! curl --fail --silent --max-time 15 -o "$RUNNER_TEMP/ladno-settings.json" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/ladno/settings"; then
             echo 'status=worker_unverified' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Fail closed: never activate a Worker that requires missing security bindings.
+          if ! node -e 'const fs=require("node:fs"); const data=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/ladno-settings.json","utf8")); const names=new Set((data.result?.bindings||[]).map(b=>b.name)); if(!["ANYMODEL_API_KEY","TURNSTILE_SITE_KEY","TURNSTILE_SECRET","SESSION_SIGNING_KEY","MENU_TEST_KEY"].every(n=>names.has(n))) process.exit(1)'; then
+            echo 'status=missing_security_bindings' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/ladno-wrangler.ndjson"
@@ -49,6 +56,7 @@ jobs:
         shell: bash
         env:
           DEPLOY_STATUS: ${{ steps.deploy.outputs.status }}
+          MENU_TEST_KEY: ${{ secrets.MENU_TEST_KEY }}
         run: |
           mkdir -p diagnostics
           node --input-type=module <<'NODE'
@@ -77,15 +85,16 @@ jobs:
             report.version={status:v.status,cors:v.cors,ready:v.data?.ready===true,api:Number.isInteger(v.data?.api)?v.data.api:null,version:typeof v.data?.version==='string'&&/^cloudflare-v[0-9]+$/.test(v.data.version)?v.data.version:null};
             if(!v.ok||!v.cors||!v.data?.ready||!v.data?.capabilities?.includes('generate-recipes')){report.result='version_not_ready'}
             else if(!expected||v.data.version!==expected||!v.data.capabilities?.includes('structured-recipe-steps')){report.result='deployment_required'}
+            else if(!process.env.MENU_TEST_KEY||report.deployment!=='deployed'){report.result='diagnostic_not_configured'}
             else{
-              const pre=await read('/api/menu',{method:'OPTIONS',headers:{'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'}});
+              const pre=await read('/api/menu',{method:'OPTIONS',headers:{'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,x-menu-session'}});
               report.preflight={status:pre.status,cors:pre.cors};
               if(!pre.ok||!pre.cors){report.result='cors_preflight_failed'}
               else{
                 const catalog={rice:{name:'Рис',price:150,package:800,unit:'г'},chicken:{name:'Куриное филе',price:450,package:500,unit:'г'},carrot:{name:'Морковь',price:80,package:1000,unit:'г'},oil:{name:'Растительное масло',price:150,package:500,unit:'мл'}};
                 const limits={rice:120,chicken:250,carrot:180,oil:20};
                 const req={mode:'generate',recipeSteps:true,catalog,profile:{personal:null,store:'Пятёрочка',stores:['Пятёрочка'],goal:'Обычное питание',likes:[],customDislikes:[],adults:1,children:0,servings:1,days:[0],meals:['Обед'],equipment:['Плита'],diet:'Без ограничений',style:'Разнообразие',allergies:[],dislikes:[],dislikeNames:[],pantry:[],budget:1500,weeklyExtras:[],weeklyExtrasKnownCost:0,weeklyExtrasUnknownPrices:0,wishes:[],quantityLimits:limits,dailyQuantityLimits:limits,servingQuantityLimits:limits},correction:'',timeoutMs:65000,requestId:'check_'+Date.now().toString(36)+'_'+process.env.GITHUB_RUN_ID};
-                const generate=()=>read('/api/menu',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req)},75000);
+                const generate=()=>read('/api/menu',{method:'POST',headers:{'Content-Type':'application/json','X-Menu-Test-Key':process.env.MENU_TEST_KEY},body:JSON.stringify(req)},75000);
                 let r=await generate();
                 if(r.status===422){
                   report.firstRejection=safeCode(r.data?.reason)||safeCode(r.data?.code);
