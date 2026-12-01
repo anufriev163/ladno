@@ -2,7 +2,7 @@
 
 ## Deploy and verify
 
-The **AI connectivity smoke test** workflow deploys a version of the existing Cloudflare Worker `ladno` and generates one recipe. Set the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Use a Cloudflare account API token with `Individual Workers Editor` for `ladno`. The workflow keeps the existing Worker secrets and bindings and does not change routes or create a Worker.
+The manually dispatched **AI connectivity smoke test** workflow (explicit `deploy: true`) deploys a version of the existing Cloudflare Worker `ladno` and generates one recipe. Set the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Use a Cloudflare account API token with `Individual Workers Editor` for `ladno`. The workflow keeps the existing Worker secrets and bindings and does not change routes or create a Worker.
 
 **Full weekly AI acceptance** automatically runs after a successful smoke test and can also be started manually. It generates 21 dishes with a synthetic profile and checks cooking steps, dietary exclusions, serving quantities, and the total cost of whole packages. Both workflows record sanitized results under `diagnostics/`.
 
@@ -32,6 +32,16 @@ The existing production and diagnostic daily limits are unchanged. Diagnostic jo
 
 ### Required migration before v9 production deployment
 
-The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.44.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then run the smoke and full weekly workflows. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
+The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.44.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then manually run the smoke workflow with `deploy: true` and verify the full weekly workflow. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
 
 Reference: https://developers.cloudflare.com/workers/versions-and-deployments/deployment-management/#durable-object-migrations
+
+## v10: authoritative portions and single AI backend
+
+- The Worker owns upper limits for all 38 standard ingredients and the curated expanded catalog. Browser-provided limits may narrow these bounds, never enlarge them. Direct single-day parts can retain remaining weekly limits for standard products; the separate daily/serving caps still apply. New durable jobs additionally enforce the period cap for the number of selected days.
+- Optional biometric data is rejected by the Worker, not forwarded. Package sizes and quantity limits must be integers.
+- Railway is static-only in this branch; its old menu, session and job API endpoints return HTTP 410. After the new protected Worker is verified, redeploy or disable the old Railway service and revoke its provider key if that credential is independently issued. Do not revoke a key used by the active Worker. Until the Railway redeploy, the old deployed endpoint is not fixed.
+- Catalog lookup (uncached) and Turnstile verification use separate auxiliary quotas, not the paid AI budget. The defaults are 12 and 6 requests per IP per minute, respectively, and global caps of 120 and 60.
+- Production Worker deployment is manual, main-only, and requires explicit `deploy: true`. Offline CI runs on main and audit branches. GitHub Pages/Railway may have their own automatic deployment settings; keep this draft separate until staging and acceptance are complete.
+
+The 50 production and 12 diagnostic daily AI limits remain unchanged. No production migration, deploy, paid test, or secret rotation was performed as part of this patch.
