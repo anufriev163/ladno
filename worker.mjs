@@ -182,6 +182,7 @@ function validateGenerated(result,data,reject=()=>null){
   if(!r||typeof r.name!=='string'||!r.name.trim()||r.name.length>100||!p.meals.includes(r.type)||!Number.isInteger(r.time)||!validNum(r.time,1,180)||!r.ingredients||typeof r.ingredients!=='object'||Array.isArray(r.ingredients))return reject('RECIPE_FIELDS');
   const entries=Object.entries(r.ingredients);
   if(!entries.length||entries.length>12)return reject('INGREDIENT_QUANTITY');
+  if(entries.every(([id])=>id==='oil'))return reject('RECIPE_COMPOSITION');
   for(const [id,amount] of entries){
    const detail=/^[a-z][a-z0-9_]{0,30}$/.test(id)?id:undefined;
    if(!Object.hasOwn(data.catalog,id)||excluded.has(id))return reject('INGREDIENT_UNAVAILABLE',{ingredient:detail});
