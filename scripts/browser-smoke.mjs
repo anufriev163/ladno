@@ -21,7 +21,7 @@ try{
   try{
    const context=await browser.newContext({viewport:item.viewport,isMobile:!!item.mobile,hasTouch:!!item.mobile,deviceScaleFactor:item.mobile?2:1,locale:'ru-RU'});
    await context.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
-   const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
+   const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));page.on('crash',()=>console.error('BROWSER CRASH: '+item.name));
    await page.addInitScript(s=>{if(!localStorage.getItem('ladno-v1'))localStorage.setItem('ladno-v1',JSON.stringify(s))},seed);
    const heading=async name=>{await page.getByRole('heading',{name,exact:true}).waitFor();};
    const width=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'horizontal overflow');
@@ -56,6 +56,21 @@ try{
    await page.locator('nav [data-val="plan"]').click();await heading('Меню на неделю');await width();
    await page.locator('summary').filter({hasText:'разнообразие меню'}).click();
    await page.getByText('2 из 2 приёмов пищи', {exact:false}).waitFor();
+   await page.locator('nav [data-val="settings"]').click();await heading('настройки');
+   const oldState=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+   const upload=page.locator('#backup-import');
+   const uploadBackup=profile=>upload.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schema:1,profile}))});
+   const invalidDialog=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'alert');assert.match(d.message(),/allergies/);await d.accept()});
+   await uploadBackup({...oldState,allergies:['unknown']});await invalidDialog;
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).budget),3200);
+   const validDialog=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');await d.accept()});
+   await uploadBackup({...oldState,budget:3100,allergies:['Молоко'],serverJob:{token:'not-a-real-token'}});await validDialog;
+   await heading('Меню');await width();
+   const restored=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+   assert.equal(restored.budget,3100);assert.deepEqual(restored.allergies,['Молоко']);
+   assert.deepEqual(restored.plan,[]);assert.deepEqual(restored.checked,[]);
+   assert.equal(restored.localPriceBook.rows.oats.cents,12345);
+   assert.equal(Object.hasOwn(restored,'serverJob'),false);
    assert.deepEqual(errors,[],'uncaught browser errors');
    await context.close();count++;console.log('PASS '+item.name);
   }finally{await browser.close()}
