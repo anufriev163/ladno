@@ -1,0 +1,50 @@
+// Real browser smoke test; all network except the local static app is blocked.
+import assert from 'node:assert/strict';
+import {chromium,webkit} from 'playwright';
+import {createServer} from '../server.mjs';
+
+const server=createServer();
+await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+const base='http://127.0.0.1:'+server.address().port;
+const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',source:'local',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults:1,children:0,budget:4500,days:[0,1],meals:['Завтрак'],equipment:['Плита'],diet:'Без ограничений',allergies:[],dislikes:[],style:'Разнообразие',plan:[{day:0,meal:'Завтрак',id:0},{day:1,meal:'Завтрак',id:1}],checked:[]};
+const cases=[
+ {name:'Chromium desktop',engine:chromium,viewport:{width:1440,height:900}},
+ {name:'Chromium mobile viewport',engine:chromium,viewport:{width:390,height:844},mobile:true},
+ {name:'WebKit mobile viewport',engine:webkit,viewport:{width:390,height:844},mobile:true}
+];
+const wanted=process.argv[2]||'';
+let count=0;
+try{
+ for(const item of cases){
+  if(wanted&&!item.name.startsWith(wanted))continue;
+  const browser=await item.engine.launch({headless:true});
+  try{
+   const context=await browser.newContext({viewport:item.viewport,isMobile:!!item.mobile,hasTouch:!!item.mobile,deviceScaleFactor:item.mobile?2:1,locale:'ru-RU'});
+   await context.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
+   const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
+   await page.addInitScript(s=>{if(!localStorage.getItem('ladno-v1'))localStorage.setItem('ladno-v1',JSON.stringify(s))},seed);
+   const heading=async name=>{await page.getByRole('heading',{name,exact:true}).waitFor();};
+   const width=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'horizontal overflow');
+   await page.goto(base+'/');
+   await heading('Меню на неделю');await width();
+   assert.equal(await page.locator('.meal-open').count(),2);
+   await page.locator('.meal-open').first().click();await heading('Овсянка с бананом');
+   await page.getByRole('heading',{name:'Ингредиенты',exact:true}).waitFor();
+   await page.getByRole('heading',{name:'Приготовление',exact:true}).waitFor();
+   await width();
+   await page.locator('nav [data-val="shopping"]').click();await heading('Список покупок');await width();
+   const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();assert.equal(await checkbox.isChecked(),true);
+   await page.reload();await heading('Список покупок');assert.equal(await checkbox.isChecked(),true);
+   await page.locator('nav [data-val="settings"]').click();await heading('настройки');
+   await page.locator('[data-act="budget-edit"]').click();await heading('бюджет на продукты');
+   await page.locator('#budget-amount').fill('3200');await page.locator('[data-act="budget-save"]').click();await heading('настройки');
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).budget),3200);
+   await page.locator('nav [data-val="plan"]').click();await heading('Меню на неделю');await width();
+   await page.locator('summary').filter({hasText:'разнообразие меню'}).click();
+   await page.getByText('2 из 2 приёмов пищи', {exact:false}).waitFor();
+   assert.deepEqual(errors,[],'uncaught browser errors');
+   await context.close();count++;console.log('PASS '+item.name);
+  }finally{await browser.close()}
+ }
+ assert.ok(count>0,'No matching browser cases');
+}finally{await new Promise(resolve=>server.close(resolve))}
