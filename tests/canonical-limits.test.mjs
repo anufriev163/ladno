@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {createServer} from '../server.mjs';
+import {MenuQuota} from '../worker.mjs';
 
 const source=readFileSync(new URL('../worker.mjs',import.meta.url),'utf8');
 const {validInput,ingredientLimit,ids,expandedCatalog}=new Function(source.slice(0,source.indexOf('const ORIGIN='))+'\nreturn {validInput,ingredientLimit,ids,expandedCatalog};')();
@@ -47,4 +48,18 @@ test('retired Railway cannot generate or expose unlisted files',async t=>{
  const page=await fetch(base+'/');assert.equal(page.status,200);assert.match(page.headers.get('content-type'),/text\/html/);await page.text();
  const head=await fetch(base+'/',{method:'HEAD'});assert.equal(head.status,200);assert.equal(await head.text(),'');
  const wrong=await fetch(base+'/',{method:'POST'});assert.equal(wrong.status,405);
+});
+
+test('auxiliary limits do not charge generation quota',async()=>{
+ const state=new Map();
+ const storage={transaction:async fn=>fn({get:async k=>structuredClone(state.get(k)),put:async(k,v)=>state.set(k,structuredClone(v))})};
+ const q=new MenuQuota({storage},{DAILY_AI_LIMIT:'1'});
+ const ip='a'.repeat(64);
+ const aux=kind=>q.fetch(new Request('https://quota.internal/aux',{method:'POST',body:JSON.stringify({kind,ip})}));
+ for(let i=0;i<6;i++)assert.equal((await aux('session')).status,200);
+ const blocked=await aux('session');assert.equal(blocked.status,429);assert.equal((await blocked.json()).code,'AUX_RATE_LIMIT');
+ assert.equal(state.has('state'),false);
+ const reserve=()=>q.fetch(new Request('https://quota.internal/reserve',{method:'POST',body:JSON.stringify({id:'job_test_1234',ip})}));
+ assert.equal((await reserve()).status,200);
+ assert.equal(state.get('state').used,1);
 });
