@@ -174,6 +174,11 @@ function fitGeneratedDay(result,data){
  }
  return {...result,recipes};
 }
+function purchaseCents(n,row){
+ if(row.price===null)return null;
+ const buy=Math.ceil(n/row.package)*row.package;
+ return Math.round((buy*row.price/(row.unit==='шт'?1:1000)+1e-9)*100);
+}
 function validateGenerated(result,data,reject=()=>null){
  const p=data.profile,rs=result?.recipes,excluded=excludedIngredients(p,data.catalog),structured=structuredRecipes(data);
  if(!Array.isArray(rs)||!rs.length||rs.length>28||!Array.isArray(result.plan)||result.plan.length!==p.days.length*p.meals.length)return reject('PLAN_SHAPE');
@@ -214,8 +219,8 @@ function validateGenerated(result,data,reject=()=>null){
   for(const [id,n] of Object.entries(recipes[x.id].ingredients)){sum[id]=(sum[id]||0)+n;d[id]=(d[id]||0)+n;if(d[id]>(p.dailyQuantityLimits[id]||0))return reject('DAILY_QUANTITY');if(sum[id]>(p.quantityLimits[id]||0))return reject('PERIOD_QUANTITY')}
   plan.push({day:x.day,meal:x.meal,id:x.id});
  }
- let cost=0;for(const [id,n] of Object.entries(sum)){if(p.pantry.includes(id))continue;const f=data.catalog[id];if(f.price===null){if(p.budget===0)return reject('UNKNOWN_PRICE');continue;}const needed=Math.max(0,n*p.servings-(p.packageRemainders?.[id]||0));cost+=Math.ceil(needed/f.package)*f.package*f.price/(f.unit==='шт'?1:1000)}
- if(cost>p.budget+.01)return reject('BUDGET');
+ let cost=0;for(const [id,n] of Object.entries(sum)){if(p.pantry.includes(id))continue;const f=data.catalog[id];if(f.price===null){if(p.budget===0)return reject('UNKNOWN_PRICE');continue;}const needed=Math.max(0,n*p.servings-(p.packageRemainders?.[id]||0));cost+=purchaseCents(needed,f)}
+ if(cost>Math.round(p.budget*100))return reject('BUDGET');
  return {recipes,plan,note:!p.allergies.length&&typeof result.note==='string'?result.note.slice(0,700):''}
 }
 
@@ -367,9 +372,9 @@ function jobCost(base,result){
   if(p.pantry.includes(id))continue;
   const row=base.catalog[id];if(!row)throw Error('INGREDIENT_UNAVAILABLE');
   if(row.price===null){unknown++;continue}
-  cost+=Math.ceil(n*p.servings/row.package)*row.package*row.price/(row.unit==='шт'?1:1000);
+  cost+=purchaseCents(n*p.servings,row);
  }
- return {cost,unknown};
+ return {cost:cost/100,unknown};
 }
 // Include bounded, canonical ingredient combinations rather than untrusted model names.
 function recentCombinations(accepted,catalog,maxChars=190){
@@ -549,7 +554,7 @@ export default {
   }
   const session=sessionConfig(env);
   const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v11',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v12',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
