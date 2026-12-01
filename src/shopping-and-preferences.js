@@ -1,8 +1,68 @@
 let catalogURL='',catalogAddress='',catalogBusy=false,catalogError='',catalogResults=[],catalogIngredient='oats';
 const inCatalog=()=>false;
+const PRICE_BOOK_MAX=120,PRICE_QUOTE_TTL=7*86400000;
+function validLocalQuote(k,row,now=Date.now()){
+ return Object.hasOwn(food,k)&&row&&typeof row==='object'&&row.unit===(food[k][4]||'г')&&Number.isInteger(row.pack)&&row.pack>=1&&row.pack<=5000&&Number.isSafeInteger(row.cents)&&row.cents>=1&&row.cents<=500000&&typeof row.weighted==='boolean'&&(!row.weighted||row.unit!=='шт')&&Number.isFinite(row.updated)&&row.updated>0&&row.updated<=now;
+}
+function sanitizePriceBook(raw){
+ const book=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+ const store=stores.includes(book.store)?book.store:'',city=typeof book.city==='string'?book.city.trim().slice(0,80):'';
+ const rows=store&&city&&book.rows&&typeof book.rows==='object'&&!Array.isArray(book.rows)?Object.fromEntries(Object.entries(book.rows).filter(([id,row])=>validLocalQuote(id,row)).slice(0,PRICE_BOOK_MAX).map(([id,row])=>[id,{unit:row.unit,pack:row.pack,cents:row.cents,weighted:row.weighted,updated:row.updated}])):{};
+ return {store,city,rows};
+}
+s.localPriceBook=sanitizePriceBook(s.localPriceBook);
+function activePriceBook(){const b=s.localPriceBook;return b.store&&b.city&&s.storeChoices.includes(b.store)?b:null}
+function localQuote(k){const b=activePriceBook(),r=b?.rows[k];return validLocalQuote(k,r)&&Date.now()-r.updated<=PRICE_QUOTE_TTL?r:null}
+function localQuoteStatus(k){const r=activePriceBook()?.rows[k];return validLocalQuote(k,r)?Date.now()-r.updated<=PRICE_QUOTE_TTL?'manual':'manual-expired':''}
+function priceRow(k){
+ const f=food[k],q=localQuote(k),unit=f[4]||'г';
+ return {name:f[0],price:q?q.cents/100*(unit==='шт'?1:1000)/q.pack:f[1],package:q?(q.weighted?1:q.pack):f[3],unit};
+}
+function centsForPurchase(n,row){
+ if(row.price===null)return null;
+ const buy=Math.ceil(n/row.package)*row.package;
+ return Math.round((buy*row.price/(row.unit==='шт'?1:1000)+1e-9)*100);
+}
+function setLocalPriceScope(store,city){
+ city=typeof city==='string'?city.trim():'';
+ if(!s.storeChoices.includes(store)||!city||city.length>80)return false;
+ const b=s.localPriceBook;
+ if(b.store!==store||b.city!==city)s.localPriceBook={store,city,rows:{}};
+ return true;
+}
+function setLocalQuote(id,pack,cents,weighted=false,now=Date.now()){
+ const b=activePriceBook(),row={pack,cents,weighted,unit:food[id]?.[4]||'г',updated:now};
+ if(!b||!validLocalQuote(id,row)||(!Object.hasOwn(b.rows,id)&&Object.keys(b.rows).length>=PRICE_BOOK_MAX))return false;
+ b.rows[id]=row;return true;
+}
+let priceEditorOpen=false,priceEditorId='',priceEditorError='';
+function priceEditorMarkup(basketRows){
+ const scope=s.localPriceBook,active=activePriceBook(),ids=[...new Set([...basketRows.map(x=>x.k),...Object.keys(scope.rows)])].filter(k=>Object.hasOwn(food,k));
+ if(!ids.length)return '';
+ const id=ids.includes(priceEditorId)?priceEditorId:ids[0];priceEditorId=id;
+ const row=scope.rows[id],unit=food[id][4]||'г',f=priceRow(id);
+ const pack=row?.pack||priceMeta[id]?.pack||f.package,price=row?row.cents/100:'';
+ return '<details class="info-details local-price-editor" '+(priceEditorOpen?'open':'')+'><summary>Свои цены магазина</summary><p class="small-note">Введите цену с полки или из приложения магазина. Данные хранятся на устройстве. После 7 дней цена заменяется справочной, пока вы её не обновите.</p><label>Магазин<select id="local-price-store" class="extraField">'+s.storeChoices.map(name=>'<option '+(name===(scope.store||s.store)?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label><label>Город или район<input class="extraField" id="local-price-city" maxlength="80" value="'+esc(scope.city)+'" placeholder="Например, Самара"></label><button class="secondary full" data-act="price-scope">Сохранить магазин и город</button>'+(active?'<p class="small-note">Используется: '+esc(active.store)+' · '+esc(active.city)+'</p><label>Продукт<select class="extraField" id="local-price-id">'+ids.map(k=>'<option value="'+esc(k)+'" '+(k===id?'selected':'')+'>'+esc(food[k][0])+(localQuote(k)?' · своя цена':'')+'</option>').join('')+'</select></label><label>Цена, ₽<input class="extraField" id="local-price-value" type="number" inputmode="decimal" min="0.01" max="5000" step="0.01" value="'+price+'" placeholder="Цена упаковки"></label><label>Количество в упаковке, '+esc(unit)+'<input class="extraField" id="local-price-pack" type="number" inputmode="numeric" min="1" max="5000" step="1" value="'+pack+'"></label>'+(unit!=='шт'?'<label class="price-weight"><input type="checkbox" id="local-price-weight" '+(row?.weighted?'checked':'')+'> Весовой товар (цена за указанное количество)</label>':'')+'<button class="secondary full" data-act="price-save">Сохранить цену</button>'+(row?'<button class="link" data-act="price-remove">Удалить свою цену</button>':''):'')+(priceEditorError?'<p role="alert" class="small-note">'+esc(priceEditorError)+'</p>':'')+'</details>';
+}
+function priceEditorAction(action){
+ priceEditorOpen=true;priceEditorError='';
+ const read=id=>document.querySelector('#'+id);
+ if(action==='price-scope'){
+  const store=read('local-price-store')?.value,city=read('local-price-city')?.value.trim();
+  if(!s.storeChoices.includes(store)||!city||city.length>80){priceEditorError='Выберите магазин и укажите город или район.';render();return}
+  if((s.localPriceBook.store!==store||s.localPriceBook.city!==city)&&Object.keys(s.localPriceBook.rows).length&&!confirm('При смене магазина или города прежние свои цены будут удалены. Продолжить?'))return;
+  setLocalPriceScope(store,city);
+ }else if(action==='price-save'){
+  if(read('local-price-store')?.value!==s.localPriceBook.store||read('local-price-city')?.value.trim()!==s.localPriceBook.city){priceEditorError='Сначала сохраните магазин и город.';render();return}
+  const id=read('local-price-id')?.value,pack=read('local-price-pack')?.valueAsNumber,price=read('local-price-value')?.valueAsNumber,cents=Math.round(price*100);
+  if(!Number.isFinite(price)||Math.abs(price*100-cents)>1e-6||!setLocalQuote(id,pack,cents,!!read('local-price-weight')?.checked)){priceEditorError='Укажите цену от 0,01 до 5000 ₽ и целое количество от 1 до 5000.';render();return}
+ }else if(action==='price-remove'){delete s.localPriceBook.rows[priceEditorId]}
+ // Never silently cancel a durable job. It retains its original price fingerprint.
+ clearWeeklyResume();save();render();
+}
 const selectedProduct=k=>{let p=inCatalog()?s.priceItems?.[k]:null;return p&&p.store===s.priceStoreId&&Date.now()-p.updated<6*3600000?p:null};
 const allCatalogPrices=()=>inCatalog()&&basket().length>0&&basket().every(x=>x.product);
-const priceLabel=()=> 'ориентировочные цены по справочнику Пятёрочки и оценкам';
+const priceLabel=()=>activePriceBook()?'свои цены и справочные оценки (не кассовая стоимость)':'ориентировочные цены по справочнику Пятёрочки и оценкам';
 function safe5ka(url){try{let u=new URL(url);return u.protocol==='https:'&&(u.hostname==='5ka.ru'||u.hostname.endsWith('.5ka.ru'))?u.href:''}catch{return ''}}
 async function catalogCall(name,args){
  let u=new URL(catalogURL);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('Нужен HTTPS-адрес разрешённого MCP-каталога без ключей.');
