@@ -77,6 +77,9 @@ function excludedIngredients(profile,catalog){
  const fish=['fish','user_01huw6rj','user_00r8gw0q'];
  const gluten=['oats','flour','pasta','bread','cookie','user_017ukexs','user_01jjbohh'];
  const diet=profile.diet;
+ const allergyNames=profile.allergies.map(normalizeFood);
+ if(dairy.some(id=>allergyNames.includes(normalizeFood((canonicalFood[id]||expandedCatalog[id]).name))))for(const id of dairy)excluded.add(id);
+ if(fish.some(id=>allergyNames.includes(normalizeFood((canonicalFood[id]||expandedCatalog[id]).name))))for(const id of fish)excluded.add(id);
  if(['Веганское','Вегетарианское','Без мяса'].includes(diet))for(const id of meat)excluded.add(id);
  if(['Веганское','Вегетарианское'].includes(diet))for(const id of fish)excluded.add(id);
  if(diet==='Веганское')for(const id of [...dairy,'egg','cookie','chocolate'])excluded.add(id);
@@ -104,7 +107,10 @@ const arr=(x,n=40)=>Array.isArray(x)&&x.length<=n&&x.every(v=>str(v));
 function validInput(d){const p=d?.profile,c=d?.catalog;if(!p||!c||Array.isArray(c)||typeof c!=='object'||Object.keys(c).length<1||Object.keys(c).length>120)return false;
  if(!Number.isInteger(p.adults)||!validNum(p.adults,0,20)||!Number.isInteger(p.children)||!validNum(p.children,0,20)||p.adults+p.children<1||!validNum(p.servings,.25,40)||!validNum(p.budget,0,100000))return false;
  if(!Array.isArray(p.days)||p.days.length<1||p.days.length>7||new Set(p.days).size!==p.days.length||p.days.some(x=>!Number.isInteger(x)||x<0||x>6)||!arr(p.meals,4)||!p.meals.length||new Set(p.meals).size!==p.meals.length||p.meals.some(x=>!meals.has(x)))return false;
+ if(!['Без ограничений','Вегетарианское','Веганское','Без мяса','Низкоуглеводное','Высокобелковое','Высокоуглеводное','Сбалансированное'].includes(p.diet)||p.children>0&&['Низкоуглеводное','Высокобелковое','Высокоуглеводное'].includes(p.diet))return false;
  if(!['store','goal','diet','style'].every(k=>str(p[k]))||!['stores','likes','customDislikes','equipment','allergies','dislikes','dislikeNames','pantry'].every(k=>arr(p[k],60)))return false;
+ if(p.allergies.some(name=>!Object.hasOwn(allergenIds,name)&&!['Орехи','Арахис','Соя','Кунжут','Морепродукты'].includes(name)&&!Object.values(canonicalFood).some(row=>normalizeFood(row.name)===normalizeFood(name))))return false;
+ if(!p.equipment.every(e=>['Плита','Духовка','Микроволновка','Блендер','Мультиварка','Аэрогриль'].includes(e)))return false;
  if(!Object.entries(c).every(([k,v])=>knownId(k)&&v&&str(v.name,100)&&!!v.name.trim()&&canonicalIdentity(k,v)&&(validNum(v.price,0.01,100000)||(customId(k)&&v.price===null&&v.package===1))&&validNum(v.package,1,100000)&&['г','мл','шт'].includes(v.unit)&&(!customId(k)||(d.mode==='generate'&&!p.allergies.length&&['Без ограничений','Сбалансированное'].includes(p.diet)&&v.unit==='г'))))return false;
  if(!Array.isArray(p.weeklyExtras)||p.weeklyExtras.length>40||p.weeklyExtras.some(x=>!x||!str(x.name,100)||!validNum(x.quantity,1,100000)||!['г','мл','шт'].includes(x.unit)||!(x.price===null||validNum(x.price,0,1000000))))return false;
  if(!validNum(p.weeklyExtrasKnownCost,0,40000000)||!validNum(p.weeklyExtrasUnknownPrices,0,40))return false;
@@ -274,7 +280,7 @@ export default {
   }
   const session=sessionConfig(env);
   const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v8',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps'],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v8',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions'],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path==='/api/session'&&req.method==='POST'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    if(!session.required||!session.configured)return send({error:'Session service unavailable',code:'NOT_CONFIGURED'},503);
