@@ -346,7 +346,8 @@ function jobCost(base,result){
 }
 function jobPart(base,accepted,next,requestId,correction=''){
  const p=base.profile,day=p.days[next],used=jobQuantities(accepted),catalog={},quantityLimits={},dailyQuantityLimits={},servingQuantityLimits={},packageRemainders={};
- const allowed=Object.keys(base.catalog).filter(id=>p.quantityLimits[id]>(used[id]||0)&&!excludedIngredients(p,base.catalog).has(id));
+ const excluded=excludedIngredients(p,base.catalog);
+ const allowed=Object.keys(base.catalog).filter(id=>p.quantityLimits[id]>(used[id]||0)&&!excluded.has(id));
  const essentials=allowed.filter(id=>!customId(id)||p.pantry.includes(id)||[...p.likes,...(p.wishes||[])].some(n=>normalizeFood(n)===normalizeFood(base.catalog[id].name)));
  const optional=allowed.filter(id=>!essentials.includes(id));
  const rotate=optional.length?(day*5)%optional.length:0;
@@ -393,23 +394,39 @@ export class MenuJob {
   if(action==='/start'){
    let reply=await storage.transaction(async tx=>{
     const current=await tx.get('job');
-    if(current&&current.expiresAt>now&&sameSecret(current.token,token))return {status:200,data:jobPublic(current),alarm:JOB_ACTIVE.has(current.status)&&current.status!=='running'};
+    if(current&&current.expiresAt>now&&sameSecret(current.token,token)){
+     if(JOB_ACTIVE.has(current.status)&&!this.running&&(await storage.getAlarm())===null)await storage.setAlarm(Math.max(now+1,current.retryAt||now+1));
+     return {status:200,data:jobPublic(current)};
+    }
+    const tombstone=await tx.get('cancelled');
+    if(tombstone?.expiresAt>now&&sameSecret(tombstone.token,token))return {status:409,data:{code:'JOB_CANCELLED'}};
     if(current&&current.expiresAt>now&&JOB_ACTIVE.has(current.status))return {status:409,data:{code:'JOB_ALREADY_ACTIVE'}};
     const day=new Date(now).toISOString().slice(0,10),previous=await tx.get('starts'),count=previous?.day===day?previous.count:0;
     if(count>=5)return {status:429,data:{code:'JOB_START_LIMIT'}};
     const j={token,owner,base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
     await tx.put('starts',{day,count:count+1});await tx.put('job',j);
-    return {status:202,data:jobPublic(j),alarm:true};
+    await storage.setAlarm(now+1);
+    return {status:202,data:jobPublic(j)};
    });
-   if(reply.alarm)await storage.setAlarm(Math.max(now+1,reply.data.retryAt||now+1));
    return json(reply.data,reply.status);
   }
   const j=await storage.get('job');
-  if(!j||!sameSecret(j.token,token)||j.expiresAt<=now)return json({code:'JOB_NOT_FOUND'},404);
-  if(action==='/status')return json(jobPublic(j));
+  if(!j||!sameSecret(j.token,token)||j.expiresAt<=now){
+   // If a cancellation races the first start request, prevent that same
+   // capability from creating a new job after the client has cancelled it.
+   if(action==='/cancel'&&(!j||j.expiresAt<=now)){
+    await Promise.all([storage.put('cancelled',{token,expiresAt:now+5*60*1000}),storage.setAlarm(now+JOB_TTL)]);
+   }
+   return json({code:'JOB_NOT_FOUND'},404);
+  }
+  if(action==='/status'){
+   if(JOB_ACTIVE.has(j.status)&&!this.running&&(await storage.getAlarm())===null)await storage.setAlarm(Math.max(now+1,j.retryAt||now+1));
+   return json(jobPublic(j));
+  }
   if(action==='/cancel'||action==='/ack'){
    if(action==='/ack'&&j.status!=='done')return json({code:'JOB_NOT_READY'},409);
-   await storage.delete('job');this.controller?.abort();await storage.setAlarm(now+JOB_TTL);
+   await Promise.all([storage.delete('job'),storage.put('cancelled',{token,expiresAt:now+5*60*1000}),storage.setAlarm(now+JOB_TTL)]);
+   this.controller?.abort();
    return json({status:action==='/ack'?'acknowledged':'cancelled'});
   }
   return json({code:'NOT_FOUND'},404);
@@ -422,7 +439,7 @@ export class MenuJob {
   const schedule=async at=>storage.setAlarm(Math.max(Date.now()+1,at));
   const persist=async(next,at)=>{
    const current=await storage.get('job');if(!current||!sameSecret(current.token,next.token))return false;
-   await storage.put('job',next);await schedule(at);return true;
+   await Promise.all([storage.put('job',next),schedule(at)]);return true;
   };
   const finish=async(code)=>{
    const next={...j,status:'failed',code,retryAt:0,base:null,accepted:null,requestId:''};
@@ -430,8 +447,7 @@ export class MenuJob {
   };
   try{
    j=await storage.get('job');
-   if(!j){await storage.delete('starts');return}
-   if(j.expiresAt<=Date.now()){await storage.deleteAll();return}
+   if(!j||j.expiresAt<=Date.now()){await Promise.all([storage.deleteAll(),storage.deleteAlarm()]);return}
    if(!JOB_ACTIVE.has(j.status)){await schedule(j.expiresAt);return}
    if(j.retryAt>Date.now()){await schedule(j.retryAt);return}
    // A previous alarm may have been interrupted after the provider was called.
@@ -500,7 +516,7 @@ export default {
    try{
     const owner=await quotaIdentity(req,env);
     const stub=env.MENU_JOB.get(env.MENU_JOB.idFromName(owner));
-    const reply=await stub.fetch('https://job.internal/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:body.token,owner,...(action==='start'?{payload:jobInput(body.payload)}:{})})});
+    const reply=await stub.fetch('https://job.internal/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.token))),owner,...(action==='start'?{payload:jobInput(body.payload)}:{})})});
     return send(await reply.json(),reply.status);
    }catch{return send({code:'JOB_UNAVAILABLE'},503)}
   }
@@ -544,7 +560,6 @@ export default {
     try{if(!await verifySession(req,env))return send({error:'Verification required',code:'VERIFY_REQUIRED'},403)}
     catch{return send({error:'Verification unavailable',code:'VERIFY_UNAVAILABLE'},503)}
    }
-   const result=await runMenu(data,env,await quotaIdentity(req,env),diagnostic,req.signal);
-   return send(await result.json(),result.status);
+   try{const result=await runMenu(data,env,await quotaIdentity(req,env),diagnostic,req.signal);return send(await result.json(),result.status)}catch{return send({code:'INTERNAL_ERROR'},503)}
  }
 };
