@@ -12,13 +12,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   acceptance:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 13
     steps:
       - uses: actions/checkout@v4
       - name: Test actual compact daily full-week generation
         shell: bash
+        env:
+          MENU_TEST_KEY: ${{ secrets.MENU_TEST_KEY }}
         run: |
           mkdir -p diagnostics
           node --input-type=module <<'NODE'
@@ -28,6 +30,7 @@ jobs:
           const report={checkedAt:new Date().toISOString(),runId:process.env.GITHUB_RUN_ID,commit:process.env.GITHUB_SHA,fixture:{adults:1,days:7,mealsPerDay:3,budget:4500,diet:'Без мяса',allergies:['Молоко'],dislikes:[],equipment:['Плита']},result:'not_tested'};
           const safeCode=x=>typeof x==='string'&&/^[A-Z0-9_]{1,50}$/.test(x)?x:null;
           try{
+            if(!process.env.MENU_TEST_KEY)throw Error('DIAGNOSTIC_KEY_REQUIRED');
             const v=await fetch(base+'/version',{headers:{Origin:origin},redirect:'error',signal:AbortSignal.timeout(12000)});
             const server=await v.json();
             report.version={status:v.status,ready:server.ready===true,version:/^cloudflare-v[0-9]+$/.test(server.version)?server.version:null};
@@ -58,7 +61,7 @@ jobs:
             const transport=async(correction,timeout,signal,cap,part)=>{
               if(!worker.validInput(part)||part.profile.personal!==null)throw Error('INVALID_PART_REQUEST');
               const at=Date.now();const entry={days:part.profile.days,catalogSize:Object.keys(part.catalog).length,requestBytes:Buffer.byteLength(JSON.stringify(part),'utf8')};report.parts.push(entry);
-              const response=await fetch(base+'/api/menu',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(part),redirect:'error',signal:AbortSignal.timeout(timeout+5000)});
+              const response=await fetch(base+'/api/menu',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Menu-Test-Key':process.env.MENU_TEST_KEY},body:JSON.stringify(part),redirect:'error',signal:AbortSignal.timeout(timeout+5000)});
               let data=null;try{data=await response.json()}catch{}
               Object.assign(entry,{status:response.status,cors:response.headers.get('access-control-allow-origin')===origin,ms:Date.now()-at,code:safeCode(data?.code),reason:safeCode(data?.reason)});
               if(!response.ok||!entry.cors){
