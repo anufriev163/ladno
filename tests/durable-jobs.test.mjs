@@ -112,3 +112,36 @@ test('public job routes require signed session to start and hash the recovery to
  assert.equal((await request('/api/jobs/status',{token},{},'203.0.113.2')).status,404);
  assert.equal(upstream,0);
 });
+
+test('one explicit retry resumes a failed job without regenerating validated days',async t=>{
+ const storage=memory(),env=envWithQuota();let calls=0,fail=true;
+ t.mock.method(globalThis,'fetch',async()=>{
+  calls++;
+  if(fail&&calls>2)return Response.json({}, {status:503});
+  return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
+ });
+ const job=new MenuJob({storage},env);
+ await jobCall(job,'start',{payload:jobInput(fixture())});
+ for(let i=0;i<5;i++)await tick(job,storage);
+ let state=await (await jobCall(job,'status')).json();
+ assert.equal(state.status,'failed');assert.equal(state.done,2);assert.equal(state.canRetry,true);assert.equal(calls,5);
+ assert.equal((await jobCall(job,'retry')).status,202);
+ fail=false;
+ for(let i=2;i<7;i++)await tick(job,storage);
+ state=await (await jobCall(job,'status')).json();
+ assert.equal(state.status,'done');assert.equal(state.done,7);assert.equal(calls,10);
+ assert.equal((await jobCall(job,'retry')).status,409);
+});
+test('diagnostic jobs use a separate namespace and reserve only diagnostic quota',async t=>{
+ const storage=memory(),owners=[],quotaNames=[];
+ const env={ANYMODEL_API_KEY:'synthetic-provider-key',MENU_TEST_KEY:'synthetic-test-secret',REQUIRE_TURNSTILE:'true',TURNSTILE_SECRET:'synthetic-secret',TURNSTILE_SITE_KEY:'synthetic-site-key',SESSION_SIGNING_KEY:'synthetic-signing-secret-not-for-production',MENU_QUOTA:{idFromName:name=>{quotaNames.push(name);return name},get:()=>({fetch:async()=>Response.json({ok:true})})}};
+ provider(t);
+ const job=new MenuJob({storage},env);
+ env.MENU_JOB={idFromName:id=>{owners.push(id);return id},get:()=>({fetch:(url,opts)=>job.fetch(new Request(url,opts))})};
+ const request=(key)=>worker.fetch(new Request('https://test.example/api/jobs/start',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1','X-Menu-Test-Key':key},body:JSON.stringify({token,payload:fixture()})}),env);
+ assert.equal((await request('invalid')).status,403);
+ assert.equal((await request(env.MENU_TEST_KEY)).status,202);
+ assert.ok(owners[0].startsWith('diagnostic|'));
+ await tick(job,storage);assert.deepEqual(quotaNames,['diagnostic']);
+ assert.equal((await storage.get('job')).next,1);
+});
