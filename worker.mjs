@@ -269,6 +269,209 @@ export class MenuQuota {
   });
  }
 }
+async function quotaIdentity(req,env){
+ const key=await signingKey(env.SESSION_SIGNING_KEY||env.ANYMODEL_API_KEY);
+ return hex(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode('quota|'+clientIP(req))));
+}
+async function runMenu(data,env,ip,diagnostic=false,signal){
+ const send=(data,status=200)=>json(data,status);
+   let quota;
+   try{
+
+   quota=env.MENU_QUOTA.get(env.MENU_QUOTA.idFromName(diagnostic?'diagnostic':'global'));
+   const allowed=await quota.fetch('https://quota.internal/reserve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip,id:data.requestId,diagnostic})});
+   if(!allowed.ok){const limit=allowed.status===429?await allowed.json():{};return send({error:allowed.status===409?'Duplicate request':'Generation limit reached',code:allowed.status===409?'DUPLICATE':limit.code||'DAILY_LIMIT',retryAfter:limit.retryAfter},allowed.status===409?409:429)}
+  }catch{return send({error:'Service unavailable',code:'QUOTA_UNAVAILABLE'},503)}
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.max(1000,Math.min(data.mode==='select'?25000:100000,Number(data.timeoutMs)||95000)));
+  const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});
+  try{
+   if(signal?.aborted)throw Error('cancelled');
+   const p=data.profile;
+   // Explicit allowlist: do not forward unknown keys or unsolicited personal data.
+   const profile=Object.fromEntries(['adults','children','servings','budget','days','meals','store','stores','goal','diet','style','equipment','likes','wishes','customDislikes','allergies','dislikes','dislikeNames','pantry','packageRemainders','quantityLimits','dailyQuantityLimits','servingQuantityLimits'].map(k=>[k,p[k]]));
+   if(!p.children&&p.personal)profile.personal={age:p.personal.age,height:p.personal.height,weight:p.personal.weight,activity:p.personal.activity,adultOnly:true};
+   if(p.children)profile.goal='Обычное питание';
+   const catalog=Object.fromEntries(Object.entries(data.catalog).map(([k,v])=>[k,{name:v.name,price:v.price,package:v.package,unit:v.unit}]));
+   const candidates=(data.candidates||[]).map(x=>({id:x.id,name:x.name,type:x.type,time:x.time,ingredients:x.ingredients}));
+   const completion=providerBody(data,profile,catalog,candidates);
+   let upstream;try{upstream=await fetch('https://anymodel.org/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.ANYMODEL_API_KEY},body:JSON.stringify(completion),signal:controller.signal,redirect:'manual'});}catch(e){const name=String(e?.name||'');return send({error:'Provider connection failed',code:controller.signal.aborted?'TIMEOUT':'PROVIDER_NETWORK',stage:'fetch',kind:name==='TypeError'?'TypeError':name==='AbortError'?'AbortError':'Other'},502)}
+   if(upstream.status>=300&&upstream.status<400)return send({error:'Unexpected provider redirect',code:'PROVIDER_REDIRECT',upstreamStatus:upstream.status},502);
+   if(!upstream.ok)return send({error:'Generation temporarily unavailable',code:upstream.status===401||upstream.status===403?'PROVIDER_AUTH':upstream.status===402?'PROVIDER_BALANCE':upstream.status===429?'PROVIDER_LIMIT':upstream.status===404?'MODEL_UNAVAILABLE':'PROVIDER_HTTP',upstreamStatus:upstream.status},502);
+   let out;try{out=await upstream.json()}catch{return send({error:'Provider response is not JSON',code:controller.signal.aborted?'TIMEOUT':'PROVIDER_RESPONSE',upstreamStatus:upstream.status,stage:'decode'},502)}const content=out?.choices?.[0]?.message?.content;
+   if(out?.choices?.[0]?.finish_reason==='length')return send({error:'Output limit reached',code:'MODEL_TRUNCATED'},422);
+   if(typeof content!=='string'||content.length>100000)return send({error:'Empty result',code:'MODEL_EMPTY'},422);
+   let result;try{result=JSON.parse(content.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{return send({error:'Invalid model response',code:'MODEL_JSON'},422)}
+   if(data.mode==='generate'){
+    let reason,detail;
+    const checked=validateGenerated(assignSingleDaySlots(fitGeneratedDay(result,data),p),data,(issue,info)=>{reason=issue;detail=info;return null});
+    if(!checked)return send({error:'Invalid model response',code:'MODEL_PLAN',reason,...detail},422);
+    const reasoningTokens=out.usage?.completion_tokens_details?.reasoning_tokens;
+    const reasoning=reasoningTokens>0||out.choices[0].message.reasoning_content||out.choices[0].message.reasoning?'returned':completion.thinking.type;
+    return send({content:JSON.stringify(checked),generation:{model:completion.model,reasoning,reasoningTokens:Number.isSafeInteger(reasoningTokens)?reasoningTokens:null}});
+   }
+   const excluded=excludedIngredients(p,data.catalog);const options=new Map(candidates.filter(x=>Object.keys(x.ingredients).every(id=>!excluded.has(id))).map(x=>[x.id,x.type])),seen=new Set();
+   if(!Array.isArray(result?.plan)||result.plan.length!==p.days.length*p.meals.length||!result.plan.every(x=>{if(!x||!p.days.includes(x.day)||!p.meals.includes(x.meal)||options.get(x.id)!==x.meal)return false;const k=x.day+'|'+x.meal;if(seen.has(k))return false;seen.add(k);return true}))return send({error:'Invalid model response'},502);
+   return send({content:JSON.stringify({plan:result.plan.map(({day,meal,id})=>({day,meal,id})),note:typeof result.note==='string'?result.note.slice(0,700):''})});
+  }catch{return send({error:'Generation temporarily unavailable',code:controller.signal.aborted?'TIMEOUT':'INTERNAL_ERROR',stage:'processing'},502)}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);try{await quota.fetch('https://quota.internal/release',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:data.requestId,diagnostic})})}catch{}}
+}
+
+
+const JOB_TTL=48*60*60*1000;
+const JOB_ACTIVE=new Set(['queued','running','waiting']);
+const JOB_MAX_RETRIES=3;
+const animalIds=new Set(['chicken','fish','turkey','pork','user_001rky2m','user_010zm8xy','user_01huw6rj','user_00r8gw0q']);
+function jobInput(data){
+ const p=data.profile;
+ const profile=Object.fromEntries(['adults','children','servings','budget','days','meals','store','stores','goal','diet','style','equipment','likes','wishes','customDislikes','allergies','dislikes','dislikeNames','pantry','quantityLimits','dailyQuantityLimits','servingQuantityLimits'].map(k=>[k,p[k]]));
+ profile.personal=null;profile.weeklyExtras=[];profile.weeklyExtrasKnownCost=0;profile.weeklyExtrasUnknownPrices=0;
+ profile.days=[...p.days].sort((a,b)=>a-b);
+ const catalog=Object.fromEntries(Object.entries(data.catalog).map(([id,f])=>[id,{name:f.name,price:f.price,package:f.package,unit:f.unit}]));
+ return {mode:'generate',recipeSteps:true,profile,catalog};
+}
+function jobQuantities(result){
+ const used=Object.create(null);
+ for(const slot of result.plan)for(const [id,n] of Object.entries(result.recipes[slot.id].ingredients))used[id]=(used[id]||0)+n;
+ return used;
+}
+function jobCost(base,result){
+ const used=jobQuantities(result),p=base.profile;
+ let cost=0,unknown=0;
+ for(const [id,n] of Object.entries(used)){
+  if(p.pantry.includes(id))continue;
+  const row=base.catalog[id];if(!row)throw Error('INGREDIENT_UNAVAILABLE');
+  if(row.price===null){unknown++;continue}
+  cost+=Math.ceil(n*p.servings/row.package)*row.package*row.price/(row.unit==='шт'?1:1000);
+ }
+ return {cost,unknown};
+}
+function jobPart(base,accepted,next,requestId,correction=''){
+ const p=base.profile,day=p.days[next],used=jobQuantities(accepted),catalog={},quantityLimits={},dailyQuantityLimits={},servingQuantityLimits={},packageRemainders={};
+ const allowed=Object.keys(base.catalog).filter(id=>p.quantityLimits[id]>(used[id]||0)&&!excludedIngredients(p,base.catalog).has(id));
+ const essentials=allowed.filter(id=>!customId(id)||p.pantry.includes(id)||[...p.likes,...(p.wishes||[])].some(n=>normalizeFood(n)===normalizeFood(base.catalog[id].name)));
+ const optional=allowed.filter(id=>!essentials.includes(id));
+ const rotate=optional.length?(day*5)%optional.length:0;
+ const selection=[...essentials,...[...optional.slice(rotate),...optional.slice(0,rotate)].slice(0,Math.max(0,42-essentials.length))];
+ for(const id of selection){
+  const row=base.catalog[id],remaining=p.quantityLimits[id]-(used[id]||0);
+  const n=Math.min(remaining,customId(id)?customLimit(id,'quantityLimits',1):remaining);
+  if(n<1)continue;
+  catalog[id]=row;quantityLimits[id]=n;dailyQuantityLimits[id]=Math.min(n,p.dailyQuantityLimits[id]);servingQuantityLimits[id]=Math.min(n,p.servingQuantityLimits[id]);
+  if(used[id]&&row.price!==null&&!p.pantry.includes(id)){const consumed=used[id]*p.servings,rem=Math.ceil(consumed/row.package)*row.package-consumed;if(rem>0)packageRemainders[id]=rem}
+ }
+ const budgetLeft=Math.max(0,Math.floor((p.budget-jobCost(base,accepted).cost+1e-8)*100)/100);
+ const target=Math.floor(budgetLeft/Math.max(1,p.days.length-next));
+ const animalTarget=['Без ограничений','Сбалансированное','Высокобелковое','Высокоуглеводное'].includes(p.diet)&&p.days.length>=4&&p.meals.some(m=>['Обед','Ужин'].includes(m))&&p.equipment.some(e=>e!=='Блендер')&&Object.keys(base.catalog).some(id=>animalIds.has(id))?Math.ceil(p.days.length/2):0;
+ const animalCount=accepted.plan.filter(x=>Object.keys(accepted.recipes[x.id].ingredients).some(id=>animalIds.has(id))).length;
+ const needAnimal=animalCount<Math.ceil((next+1)*animalTarget/p.days.length)&&Object.keys(catalog).some(id=>animalIds.has(id));
+ const prompt='Только день '+day+'. Ориентир новых покупок '+target+' ₽, доступно всего '+budgetLeft+' ₽. Сначала используй остатки упаковок. Не повторяй блюда предыдущих дней. '+(needAnimal?'Включи блюдо с мясом или рыбой. ':'')+correction;
+ const payload={...base,catalog,requestId,timeoutMs:92500,correction:prompt.slice(0,500),profile:{...p,days:[day],budget:budgetLeft,quantityLimits,dailyQuantityLimits,servingQuantityLimits,packageRemainders,pantry:p.pantry.filter(id=>Object.hasOwn(catalog,id)),dislikes:p.dislikes.filter(id=>Object.hasOwn(catalog,id))}};
+ return {payload,needAnimal};
+}
+function mergeJobPart(base,accepted,raw,part){
+ const checked=validateGenerated(raw,part.payload);
+ if(!checked)throw Error('MODEL_PLAN');
+ if(part.needAnimal&&!checked.recipes.some(r=>Object.keys(r.ingredients).some(id=>animalIds.has(id))))throw Error('DIVERSITY');
+ if(checked.recipes.some(r=>Object.entries(r.ingredients).reduce((n,[id,v])=>n+(id==='egg'?v*55:v),0)>(r.type==='Перекусы'?450:800)))throw Error('PORTION');
+ const offset=accepted.recipes.length,used=[...new Set(checked.plan.map(x=>x.id))],mapping=new Map(used.map((id,i)=>[id,offset+i]));
+ const combined={recipes:[...accepted.recipes,...used.map(id=>checked.recipes[id])],plan:[...accepted.plan,...checked.plan.map(x=>({...x,id:mapping.get(x.id)}))],note:''};
+ const days=[...new Set(combined.plan.map(x=>x.day))],all={...base,profile:{...base.profile,days}};
+ if(!validateGenerated(combined,all))throw Error('MODEL_PLAN');
+ const totals=jobCost(base,combined);
+ if(totals.cost>base.profile.budget+.00001||base.profile.budget===0&&totals.unknown)throw Error('BUDGET');
+ return combined;
+}
+function jobPublic(j){
+ return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.status==='done'?{result:j.accepted}:{})};
+}
+// One active job per pseudonymous IP; token is a random 256-bit capability
+// held in the browser. No raw IP or optional biometric fields are persisted.
+export class MenuJob {
+ constructor(ctx,env){this.ctx=ctx;this.env=env;this.running=false;this.controller=null}
+ async fetch(req){
+  const {token,owner,payload}=await req.json(),action=new URL(req.url).pathname;
+  const storage=this.ctx.storage,now=Date.now();
+  if(action==='/start'){
+   let reply=await storage.transaction(async tx=>{
+    const current=await tx.get('job');
+    if(current&&current.expiresAt>now&&sameSecret(current.token,token))return {status:200,data:jobPublic(current),alarm:JOB_ACTIVE.has(current.status)&&current.status!=='running'};
+    if(current&&current.expiresAt>now&&JOB_ACTIVE.has(current.status))return {status:409,data:{code:'JOB_ALREADY_ACTIVE'}};
+    const day=new Date(now).toISOString().slice(0,10),previous=await tx.get('starts'),count=previous?.day===day?previous.count:0;
+    if(count>=5)return {status:429,data:{code:'JOB_START_LIMIT'}};
+    const j={token,owner,base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
+    await tx.put('starts',{day,count:count+1});await tx.put('job',j);
+    return {status:202,data:jobPublic(j),alarm:true};
+   });
+   if(reply.alarm)await storage.setAlarm(Math.max(now+1,reply.data.retryAt||now+1));
+   return json(reply.data,reply.status);
+  }
+  const j=await storage.get('job');
+  if(!j||!sameSecret(j.token,token)||j.expiresAt<=now)return json({code:'JOB_NOT_FOUND'},404);
+  if(action==='/status')return json(jobPublic(j));
+  if(action==='/cancel'||action==='/ack'){
+   if(action==='/ack'&&j.status!=='done')return json({code:'JOB_NOT_READY'},409);
+   await storage.delete('job');this.controller?.abort();await storage.setAlarm(now+JOB_TTL);
+   return json({status:action==='/ack'?'acknowledged':'cancelled'});
+  }
+  return json({code:'NOT_FOUND'},404);
+ }
+ async alarm(){
+  if(this.running)return;
+  this.running=true;
+  const storage=this.ctx.storage;
+  let j;
+  const schedule=async at=>storage.setAlarm(Math.max(Date.now()+1,at));
+  const persist=async(next,at)=>{
+   const current=await storage.get('job');if(!current||!sameSecret(current.token,next.token))return false;
+   await storage.put('job',next);await schedule(at);return true;
+  };
+  const finish=async(code)=>{
+   const next={...j,status:'failed',code,retryAt:0,base:null,accepted:null,requestId:''};
+   await persist(next,j.expiresAt);
+  };
+  try{
+   j=await storage.get('job');
+   if(!j){await storage.delete('starts');return}
+   if(j.expiresAt<=Date.now()){await storage.deleteAll();return}
+   if(!JOB_ACTIVE.has(j.status)){await schedule(j.expiresAt);return}
+   if(j.retryAt>Date.now()){await schedule(j.retryAt);return}
+   // A previous alarm may have been interrupted after the provider was called.
+   // Use a fresh bounded attempt after the lease rather than reusing a charged id.
+   if(j.status==='running'){j.retries++;j.attempt++;j.requestId='';if(j.retries>JOB_MAX_RETRIES){await finish('JOB_INTERRUPTED');return}}
+   const requestId='job_'+crypto.randomUUID().replace(/-/g,'');
+   const part=jobPart(j.base,j.accepted,j.next,requestId,j.correction||'');
+   if(!Object.keys(part.payload.catalog).length||!validInput(part.payload)){await finish('NO_INGREDIENTS');return}
+   j={...j,status:'running',requestId,retryAt:Date.now()+120000};
+   if(!await persist(j,j.retryAt))return;
+   this.controller=new AbortController();
+   const response=await runMenu(part.payload,this.env,j.owner,false,this.controller.signal);
+   const result=await response.json();
+   if(!response.ok){
+    if(['BUSY','RATE_LIMIT','DAILY_LIMIT','QUOTA_UNAVAILABLE'].includes(result.code)){
+     const now=Date.now(),tomorrow=new Date(now);tomorrow.setUTCHours(24,0,0,0);
+     const retryAt=result.code==='DAILY_LIMIT'?tomorrow.getTime()+1000:now+Math.max(5000,Math.min(600000,(result.retryAfter||10)*1000));
+     j.waits++;
+     if(j.waits>120||retryAt>=j.expiresAt){await finish('JOB_WAIT_LIMIT');return}
+     await persist({...j,status:'waiting',code:result.code,retryAt,requestId:''},retryAt);return;
+    }
+    if(response.status!==422&&!['PROVIDER_NETWORK','TIMEOUT','PROVIDER_LIMIT','PROVIDER_HTTP','PROVIDER_RESPONSE'].includes(result.code)){await finish(result.code||'GENERATION_FAILED');return}
+    throw Error(result.reason||result.code||'MODEL_PLAN');
+   }
+   const accepted=mergeJobPart(j.base,j.accepted,JSON.parse(result.content),part);
+   const next=j.next+1;
+   if(next===j.total){await persist({...j,status:'done',accepted,next,base:null,code:'',correction:'',requestId:'',retryAt:0},j.expiresAt);return}
+   await persist({...j,status:'queued',accepted,next,attempt:0,code:'',correction:'',requestId:'',retryAt:Date.now()+1},Date.now()+1);
+  }catch(e){
+   if(!j)return;
+   j.retries++;j.attempt++;
+   if(j.retries>JOB_MAX_RETRIES||j.attempt>2){await finish('GENERATION_FAILED');return}
+   const code=/^[A-Z_]{1,40}$/.test(e?.message||'')?e.message:'MODEL_PLAN';
+   const correction=code==='DIVERSITY'?'Добавь блюдо с мясом или рыбой.':code==='BUDGET'?'Уменьши стоимость новых покупок.':code==='PORTION'?'Сделай разумный вес порции.':'Проверь комплектность, граммовки и ограничения.';
+   const retryAt=Date.now()+1000;
+   await persist({...j,status:'queued',code,correction,retryAt,requestId:''},retryAt);
+  }finally{this.controller=null;this.running=false}
+ }
+}
+
 export default {
  async fetch(req,env){
   const path=new URL(req.url).pathname,origin=req.headers.get('Origin')||'';
@@ -280,7 +483,27 @@ export default {
   }
   const session=sessionConfig(env);
   const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v8',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions'],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v9',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(path.startsWith('/api/jobs/')&&req.method==='POST'){
+   if(origin!==ORIGIN)return send({error:'Origin required'},403);
+   if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
+   if(!['/api/jobs/start','/api/jobs/status','/api/jobs/cancel','/api/jobs/ack'].includes(path))return send({error:'Not found'},404);
+   if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
+   let body;try{body=await readJSON(req)}catch(e){return send({code:e.message==='size'?'PAYLOAD_TOO_LARGE':'INVALID_PROFILE'},e.message==='size'?413:400)}
+   if(typeof body?.token!=='string'||!/^[0-9a-f]{64}$/.test(body.token))return send({code:'INVALID_JOB'},400);
+   const action=path.split('/').pop();
+   if(action==='start'){
+    try{if(!await verifySession(req,env))return send({code:'VERIFY_REQUIRED'},403)}catch{return send({code:'VERIFY_UNAVAILABLE'},503)}
+    const payload=body.payload;
+    if(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined)return send({code:'INVALID_PROFILE'},400);
+   }
+   try{
+    const owner=await quotaIdentity(req,env);
+    const stub=env.MENU_JOB.get(env.MENU_JOB.idFromName(owner));
+    const reply=await stub.fetch('https://job.internal/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:body.token,owner,...(action==='start'?{payload:jobInput(body.payload)}:{})})});
+    return send(await reply.json(),reply.status);
+   }catch{return send({code:'JOB_UNAVAILABLE'},503)}
+  }
   if(path==='/api/session'&&req.method==='POST'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    if(!session.required||!session.configured)return send({error:'Session service unavailable',code:'NOT_CONFIGURED'},503);
@@ -321,43 +544,7 @@ export default {
     try{if(!await verifySession(req,env))return send({error:'Verification required',code:'VERIFY_REQUIRED'},403)}
     catch{return send({error:'Verification unavailable',code:'VERIFY_UNAVAILABLE'},503)}
    }
-   let quota;
-   try{
-    const encoder=new TextEncoder();const hashKey=await crypto.subtle.importKey('raw',encoder.encode(env.ANYMODEL_API_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);const ip=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',hashKey,encoder.encode(new Date().toISOString().slice(0,10)+'|'+(req.headers.get('CF-Connecting-IP')||'unknown')))),x=>x.toString(16).padStart(2,'0')).join('');
-   quota=env.MENU_QUOTA.get(env.MENU_QUOTA.idFromName(diagnostic?'diagnostic':'global'));
-   const allowed=await quota.fetch('https://quota.internal/reserve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip,id:data.requestId,diagnostic})});
-   if(!allowed.ok){const limit=allowed.status===429?await allowed.json():{};return send({error:allowed.status===409?'Duplicate request':'Generation limit reached',code:allowed.status===409?'DUPLICATE':limit.code||'DAILY_LIMIT',retryAfter:limit.retryAfter},allowed.status===409?409:429)}
-  }catch{return send({error:'Service unavailable',code:'QUOTA_UNAVAILABLE'},503)}
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.max(1000,Math.min(data.mode==='select'?25000:100000,Number(data.timeoutMs)||95000)));
-  const abort=()=>controller.abort();req.signal.addEventListener('abort',abort,{once:true});
-  try{
-   if(req.signal.aborted)throw Error('cancelled');
-   const p=data.profile;
-   // Explicit allowlist: do not forward unknown keys or unsolicited personal data.
-   const profile=Object.fromEntries(['adults','children','servings','budget','days','meals','store','stores','goal','diet','style','equipment','likes','wishes','customDislikes','allergies','dislikes','dislikeNames','pantry','packageRemainders','quantityLimits','dailyQuantityLimits','servingQuantityLimits'].map(k=>[k,p[k]]));
-   if(!p.children&&p.personal)profile.personal={age:p.personal.age,height:p.personal.height,weight:p.personal.weight,activity:p.personal.activity,adultOnly:true};
-   if(p.children)profile.goal='Обычное питание';
-   const catalog=Object.fromEntries(Object.entries(data.catalog).map(([k,v])=>[k,{name:v.name,price:v.price,package:v.package,unit:v.unit}]));
-   const candidates=(data.candidates||[]).map(x=>({id:x.id,name:x.name,type:x.type,time:x.time,ingredients:x.ingredients}));
-   const completion=providerBody(data,profile,catalog,candidates);
-   let upstream;try{upstream=await fetch('https://anymodel.org/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.ANYMODEL_API_KEY},body:JSON.stringify(completion),signal:controller.signal,redirect:'manual'});}catch(e){const name=String(e?.name||'');return send({error:'Provider connection failed',code:controller.signal.aborted?'TIMEOUT':'PROVIDER_NETWORK',stage:'fetch',kind:name==='TypeError'?'TypeError':name==='AbortError'?'AbortError':'Other'},502)}
-   if(upstream.status>=300&&upstream.status<400)return send({error:'Unexpected provider redirect',code:'PROVIDER_REDIRECT',upstreamStatus:upstream.status},502);
-   if(!upstream.ok)return send({error:'Generation temporarily unavailable',code:upstream.status===401||upstream.status===403?'PROVIDER_AUTH':upstream.status===402?'PROVIDER_BALANCE':upstream.status===429?'PROVIDER_LIMIT':upstream.status===404?'MODEL_UNAVAILABLE':'PROVIDER_HTTP',upstreamStatus:upstream.status},502);
-   let out;try{out=await upstream.json()}catch{return send({error:'Provider response is not JSON',code:controller.signal.aborted?'TIMEOUT':'PROVIDER_RESPONSE',upstreamStatus:upstream.status,stage:'decode'},502)}const content=out?.choices?.[0]?.message?.content;
-   if(out?.choices?.[0]?.finish_reason==='length')return send({error:'Output limit reached',code:'MODEL_TRUNCATED'},422);
-   if(typeof content!=='string'||content.length>100000)return send({error:'Empty result',code:'MODEL_EMPTY'},422);
-   let result;try{result=JSON.parse(content.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{return send({error:'Invalid model response',code:'MODEL_JSON'},422)}
-   if(data.mode==='generate'){
-    let reason,detail;
-    const checked=validateGenerated(assignSingleDaySlots(fitGeneratedDay(result,data),p),data,(issue,info)=>{reason=issue;detail=info;return null});
-    if(!checked)return send({error:'Invalid model response',code:'MODEL_PLAN',reason,...detail},422);
-    const reasoningTokens=out.usage?.completion_tokens_details?.reasoning_tokens;
-    const reasoning=reasoningTokens>0||out.choices[0].message.reasoning_content||out.choices[0].message.reasoning?'returned':completion.thinking.type;
-    return send({content:JSON.stringify(checked),generation:{model:completion.model,reasoning,reasoningTokens:Number.isSafeInteger(reasoningTokens)?reasoningTokens:null}});
-   }
-   const excluded=excludedIngredients(p,data.catalog);const options=new Map(candidates.filter(x=>Object.keys(x.ingredients).every(id=>!excluded.has(id))).map(x=>[x.id,x.type])),seen=new Set();
-   if(!Array.isArray(result?.plan)||result.plan.length!==p.days.length*p.meals.length||!result.plan.every(x=>{if(!x||!p.days.includes(x.day)||!p.meals.includes(x.meal)||options.get(x.id)!==x.meal)return false;const k=x.day+'|'+x.meal;if(seen.has(k))return false;seen.add(k);return true}))return send({error:'Invalid model response'},502);
-   return send({content:JSON.stringify({plan:result.plan.map(({day,meal,id})=>({day,meal,id})),note:typeof result.note==='string'?result.note.slice(0,700):''})});
-  }catch{return send({error:'Generation temporarily unavailable',code:controller.signal.aborted?'TIMEOUT':'INTERNAL_ERROR',stage:'processing'},502)}finally{clearTimeout(timer);req.signal.removeEventListener('abort',abort);try{await quota.fetch('https://quota.internal/release',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:data.requestId,diagnostic})})}catch{}}
+   const result=await runMenu(data,env,await quotaIdentity(req,env),diagnostic,req.signal);
+   return send(await result.json(),result.status);
  }
 };
