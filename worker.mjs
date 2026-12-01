@@ -208,7 +208,28 @@ function validateGenerated(result,data,reject=()=>null){
 
 const ORIGIN='https://anufriev163.github.io';
 const LIMIT=48000;
-function json(data,status=200,origin=''){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(origin===ORIGIN?{'Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'}:{})}})}
+const SESSION_TTL=30*60*1000;
+const sessionConfig=env=>({required:env.REQUIRE_TURNSTILE==='true'||!!env.TURNSTILE_SITE_KEY||!!env.TURNSTILE_SECRET,configured:!!env.TURNSTILE_SITE_KEY&&!!env.TURNSTILE_SECRET&&!!env.SESSION_SIGNING_KEY});
+const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+const unhex=s=>Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));
+const clientIP=req=>req.headers.get('CF-Connecting-IP')||'unknown';
+async function signingKey(secret){return crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])}
+async function issueSession(req,env){
+ const prefix=(Date.now()+SESSION_TTL)+'.'+crypto.randomUUID();
+ const mac=await crypto.subtle.sign('HMAC',await signingKey(env.SESSION_SIGNING_KEY),new TextEncoder().encode(prefix+'|'+clientIP(req)));
+ return prefix+'.'+hex(mac);
+}
+async function verifySession(req,env){
+ const token=req.headers.get('X-Menu-Session')||'';
+ const m=/^(\d{13})\.([0-9a-f-]{36})\.([0-9a-f]{64})$/.exec(token);
+ if(!m||Number(m[1])<=Date.now()||Number(m[1])>Date.now()+SESSION_TTL)return false;
+ return crypto.subtle.verify('HMAC',await signingKey(env.SESSION_SIGNING_KEY),unhex(m[3]),new TextEncoder().encode(m[1]+'.'+m[2]+'|'+clientIP(req)));
+}
+function sameSecret(a,b){
+ if(typeof a!=='string'||typeof b!=='string'||!b||a.length!==b.length)return false;
+ let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;
+}
+function json(data,status=200,origin=''){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(origin===ORIGIN?{'Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Menu-Session'}:{})}})}
 async function readJSON(req){
  if(Number(req.headers.get('Content-Length'))>LIMIT)throw Error('size');
  const reader=req.body?.getReader();if(!reader)throw Error('json');
@@ -221,9 +242,14 @@ export class MenuQuota {
  constructor(ctx,env){this.ctx=ctx;this.env=env}
  async fetch(req){
   const data=await req.json(), now=Date.now(),day=new Date(now).toISOString().slice(0,10);
-  const daily=Math.max(1,Math.min(200,Math.floor(Number(this.env.DAILY_AI_LIMIT)||50)));
+  const diagnostic=data.diagnostic===true;
+  const daily=Math.max(1,Math.min(200,Math.floor(Number(diagnostic?this.env.DAILY_TEST_AI_LIMIT:this.env.DAILY_AI_LIMIT)||(diagnostic?20:50))));
+  const maxActive=Math.max(1,Math.min(20,Math.floor(Number(this.env.MAX_ACTIVE_AI)||4)));
   return this.ctx.storage.transaction(async tx=>{
-   let s=await tx.get('state');if(!s||s.day!==day)s={day,used:0,windows:{},requests:{}};
+   let s=await tx.get('state');if(!s||s.day!==day)s={day,used:0,windows:{},requests:{},active:{}};
+   s.active??={};
+   for(const [k,v] of Object.entries(s.active))if(now-v.started>=120000)delete s.active[k];
+   if(new URL(req.url).pathname==='/release'){delete s.active[data.id];await tx.put('state',s);return json({ok:true})}
    for(const [k,v] of Object.entries(s.windows))if(now-v.start>=600000)delete s.windows[k];
    for(const [k,v] of Object.entries(s.requests))if(now-v>=600000)delete s.requests[k];
    if(Object.hasOwn(s.requests,data.id))return json({error:'Duplicate request'},409);
@@ -231,7 +257,8 @@ export class MenuQuota {
    if(s.used>=daily)return json({code:'DAILY_LIMIT'},429);
    // A seven-day plan can use three corrective requests without increasing the global budget.
    if(w.n>=10)return json({code:'RATE_LIMIT',retryAfter:Math.ceil((w.start+600000-now)/1000)},429);
-   w.n++;s.windows[data.ip]=w;s.requests[data.id]=now;s.used++;
+   if(Object.keys(s.active).length>=maxActive||Object.values(s.active).some(x=>x.ip===data.ip))return json({code:'BUSY',retryAfter:5},429);
+   w.n++;s.windows[data.ip]=w;s.requests[data.id]=now;s.active[data.id]={ip:data.ip,started:now};s.used++;
    await tx.put('state',s);return json({ok:true});
   });
  }
@@ -243,10 +270,24 @@ export default {
   if(origin&&origin!==ORIGIN)return send({error:'Origin not allowed'},403);
   if(req.method==='OPTIONS'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
-   return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600','Vary':'Origin'}})
+   return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Menu-Session','Access-Control-Max-Age':'600','Vary':'Origin'}})
   }
-  const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA;
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v8',api:3,capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps'],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  const session=sessionConfig(env);
+  const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v8',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps'],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(path==='/api/session'&&req.method==='POST'){
+   if(origin!==ORIGIN)return send({error:'Origin required'},403);
+   if(!session.required||!session.configured)return send({error:'Session service unavailable',code:'NOT_CONFIGURED'},503);
+   let data;try{data=await readJSON(req)}catch{return send({error:'Invalid JSON'},400)}
+   if(typeof data?.token!=='string'||!data.token||data.token.length>2048)return send({error:'Invalid verification token',code:'VERIFY_REQUIRED'},400);
+   try{
+    const body=new URLSearchParams({secret:env.TURNSTILE_SECRET,response:data.token,...(clientIP(req)!=='unknown'?{remoteip:clientIP(req)}:{})});
+    const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body,signal:AbortSignal.timeout(10000),redirect:'error'});
+    const verified=await response.json();
+    if(!response.ok||verified.success!==true||verified.hostname!==new URL(ORIGIN).hostname||verified.action!=='menu')return send({error:'Verification failed',code:'VERIFY_REQUIRED'},403);
+    return send({session:await issueSession(req,env),expiresIn:SESSION_TTL/1000});
+   }catch{return send({error:'Verification service unavailable',code:'VERIFY_UNAVAILABLE'},503)}
+  }
   if(path==='/api/products'&&req.method==='GET'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    const q=(new URL(req.url).searchParams.get('q')||'').trim();
@@ -267,10 +308,18 @@ export default {
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
   let data;try{data=await readJSON(req)}catch(e){return send({error:e.message==='size'?'Payload too large':'Invalid JSON'},e.message==='size'?413:400)}
   if(!validInput(data)||!['select','generate'].includes(data.mode)||!data.requestId)return send({error:'Invalid profile',code:'INVALID_PROFILE'},400);
-  try{
-   const encoder=new TextEncoder();const hashKey=await crypto.subtle.importKey('raw',encoder.encode(env.ANYMODEL_API_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);const ip=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',hashKey,encoder.encode(new Date().toISOString().slice(0,10)+'|'+(req.headers.get('CF-Connecting-IP')||'unknown')))),x=>x.toString(16).padStart(2,'0')).join('');
-   const quota=env.MENU_QUOTA.get(env.MENU_QUOTA.idFromName('global'));
-   const allowed=await quota.fetch('https://quota.internal/reserve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip,id:data.requestId})});
+  const testHeader=req.headers.get('X-Menu-Test-Key');
+   const diagnostic=!!testHeader&&sameSecret(testHeader,env.MENU_TEST_KEY);
+   if(testHeader&&!diagnostic)return send({error:'Invalid diagnostic key'},403);
+   if(session.required&&!diagnostic){
+    try{if(!await verifySession(req,env))return send({error:'Verification required',code:'VERIFY_REQUIRED'},403)}
+    catch{return send({error:'Verification unavailable',code:'VERIFY_UNAVAILABLE'},503)}
+   }
+   let quota;
+   try{
+    const encoder=new TextEncoder();const hashKey=await crypto.subtle.importKey('raw',encoder.encode(env.ANYMODEL_API_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);const ip=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',hashKey,encoder.encode(new Date().toISOString().slice(0,10)+'|'+(req.headers.get('CF-Connecting-IP')||'unknown')))),x=>x.toString(16).padStart(2,'0')).join('');
+   quota=env.MENU_QUOTA.get(env.MENU_QUOTA.idFromName(diagnostic?'diagnostic':'global'));
+   const allowed=await quota.fetch('https://quota.internal/reserve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip,id:data.requestId,diagnostic})});
    if(!allowed.ok){const limit=allowed.status===429?await allowed.json():{};return send({error:allowed.status===409?'Duplicate request':'Generation limit reached',code:allowed.status===409?'DUPLICATE':limit.code||'DAILY_LIMIT',retryAfter:limit.retryAfter},allowed.status===409?409:429)}
   }catch{return send({error:'Service unavailable',code:'QUOTA_UNAVAILABLE'},503)}
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.max(1000,Math.min(data.mode==='select'?25000:100000,Number(data.timeoutMs)||95000)));
@@ -303,6 +352,6 @@ export default {
    const excluded=excludedIngredients(p,data.catalog);const options=new Map(candidates.filter(x=>Object.keys(x.ingredients).every(id=>!excluded.has(id))).map(x=>[x.id,x.type])),seen=new Set();
    if(!Array.isArray(result?.plan)||result.plan.length!==p.days.length*p.meals.length||!result.plan.every(x=>{if(!x||!p.days.includes(x.day)||!p.meals.includes(x.meal)||options.get(x.id)!==x.meal)return false;const k=x.day+'|'+x.meal;if(seen.has(k))return false;seen.add(k);return true}))return send({error:'Invalid model response'},502);
    return send({content:JSON.stringify({plan:result.plan.map(({day,meal,id})=>({day,meal,id})),note:typeof result.note==='string'?result.note.slice(0,700):''})});
-  }catch{return send({error:'Generation temporarily unavailable',code:controller.signal.aborted?'TIMEOUT':'INTERNAL_ERROR',stage:'processing'},502)}finally{clearTimeout(timer);req.signal.removeEventListener('abort',abort)}
+  }catch{return send({error:'Generation temporarily unavailable',code:controller.signal.aborted?'TIMEOUT':'INTERNAL_ERROR',stage:'processing'},502)}finally{clearTimeout(timer);req.signal.removeEventListener('abort',abort);try{await quota.fetch('https://quota.internal/release',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:data.requestId,diagnostic})})}catch{}}
  }
 };
