@@ -23,3 +23,15 @@ The Worker fails closed when verification is required but configuration is incom
 Unrecognized custom food names remain user wishes, not validated ingredients. Only the curated catalog is eligible for generation. The old Railway implementation is not selected by the frontend because it does not advertise structured recipe validation. Price estimates remain based on a snapshot/reference catalog, not live local inventory.
 
 Run `node --test` before deployment. Live production smoke and weekly acceptance must only run on main after the security bindings have been configured. No PR checks call the paid provider.
+
+## Durable weekly jobs (v9)
+
+A weekly job is generated one day at a time by the SQLite-backed `MenuJob` Durable Object. Alarms continue processing after the client disconnects. The client stores a random recovery capability; the server stores its digest and a pseudonymous IP identity, never the raw IP. A task may be recovered on the same browser and network for up to 48 hours; changing networks can make it inaccessible until returning to the original connection. The queue allows one active job per IP identity and five starts per UTC day. Completed or failed state is kept until acknowledged, cancelled, replaced, or expired. After a successful local save, the client acknowledges the job so the server can delete it. One explicit retry of a recoverable failed job is allowed without repeating completed days. Cancellation stops new requests; a provider request already sent may still be charged. An interruption during a paid provider request may require a bounded retry.
+
+The existing production and diagnostic daily limits are unchanged. Diagnostic jobs require `MENU_TEST_KEY` and use separate Durable Object and quota namespaces. The live weekly acceptance workflow starts a diagnostic job, verifies idempotent start, polls progress, revalidates the final 21 recipes on both server and client and acknowledges or cancels the job. It uses no real user profile.
+
+### Required migration before v9 production deployment
+
+The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.44.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then run the smoke and full weekly workflows. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
+
+Reference: https://developers.cloudflare.com/workers/versions-and-deployments/deployment-management/#durable-object-migrations
