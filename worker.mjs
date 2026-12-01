@@ -389,7 +389,7 @@ function jobPublic(j){
 export class MenuJob {
  constructor(ctx,env){this.ctx=ctx;this.env=env;this.running=false;this.controller=null}
  async fetch(req){
-  const {token,owner,payload}=await req.json(),action=new URL(req.url).pathname;
+  const {token,owner,payload,diagnostic=false}=await req.json(),action=new URL(req.url).pathname;
   const storage=this.ctx.storage,now=Date.now();
   if(action==='/start'){
    let reply=await storage.transaction(async tx=>{
@@ -403,7 +403,7 @@ export class MenuJob {
     if(current&&current.expiresAt>now&&JOB_ACTIVE.has(current.status))return {status:409,data:{code:'JOB_ALREADY_ACTIVE'}};
     const day=new Date(now).toISOString().slice(0,10),previous=await tx.get('starts'),count=previous?.day===day?previous.count:0;
     if(count>=5)return {status:429,data:{code:'JOB_START_LIMIT'}};
-    const j={token,owner,base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,manualRetries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
+    const j={token,owner,diagnostic:diagnostic===true,base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,manualRetries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
     await tx.put('starts',{day,count:count+1});await tx.put('job',j);
     await storage.setAlarm(now+1);
     return {status:202,data:jobPublic(j)};
@@ -468,7 +468,7 @@ export class MenuJob {
    j={...j,status:'running',requestId,retryAt:Date.now()+120000};
    if(!await persist(j,j.retryAt))return;
    this.controller=new AbortController();
-   const response=await runMenu(part.payload,this.env,j.owner,false,this.controller.signal);
+   const response=await runMenu(part.payload,this.env,j.owner,j.diagnostic===true,this.controller.signal);
    const result=await response.json();
    if(!response.ok){
     if(['BUSY','RATE_LIMIT','DAILY_LIMIT','QUOTA_UNAVAILABLE'].includes(result.code)){
@@ -517,15 +517,17 @@ export default {
    let body;try{body=await readJSON(req)}catch(e){return send({code:e.message==='size'?'PAYLOAD_TOO_LARGE':'INVALID_PROFILE'},e.message==='size'?413:400)}
    if(typeof body?.token!=='string'||!/^[0-9a-f]{64}$/.test(body.token))return send({code:'INVALID_JOB'},400);
    const action=path.split('/').pop();
+   const testHeader=req.headers.get('X-Menu-Test-Key');const diagnostic=!!testHeader&&sameSecret(testHeader,env.MENU_TEST_KEY);
+   if(testHeader&&!diagnostic)return send({error:'Invalid diagnostic key'},403);
    if(action==='start'||action==='retry'){
-    try{if(!await verifySession(req,env))return send({code:'VERIFY_REQUIRED'},403)}catch{return send({code:'VERIFY_UNAVAILABLE'},503)}
+    if(!diagnostic){try{if(!await verifySession(req,env))return send({code:'VERIFY_REQUIRED'},403)}catch{return send({code:'VERIFY_UNAVAILABLE'},503)}}
     const payload=body.payload;
     if(action==='start'&&(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined))return send({code:'INVALID_PROFILE'},400);
    }
    try{
     const owner=await quotaIdentity(req,env);
-    const stub=env.MENU_JOB.get(env.MENU_JOB.idFromName(owner));
-    const reply=await stub.fetch('https://job.internal/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.token))),owner,...(action==='start'?{payload:jobInput(body.payload)}:{})})});
+    const stub=env.MENU_JOB.get(env.MENU_JOB.idFromName(diagnostic?'diagnostic|'+owner:owner));
+    const reply=await stub.fetch('https://job.internal/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.token))),owner,diagnostic,...(action==='start'?{payload:jobInput(body.payload)}:{})})});
     return send(await reply.json(),reply.status);
    }catch{return send({code:'JOB_UNAVAILABLE'},503)}
   }
