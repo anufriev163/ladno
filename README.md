@@ -45,3 +45,11 @@ Reference: https://developers.cloudflare.com/workers/versions-and-deployments/de
 - Production Worker deployment is manual, main-only, and requires explicit `deploy: true`. Offline CI runs on main and audit branches. GitHub Pages/Railway may have their own automatic deployment settings; keep this draft separate until staging and acceptance are complete.
 
 The 50 production and 12 diagnostic daily AI limits remain unchanged. No production migration, deploy, paid test, or secret rotation was performed as part of this patch.
+
+## v11: reproducible frontend and menu variety
+
+Frontend editing now starts in `src/`: shell, stylesheet, catalog and recipes, profile/storage, shopping/preferences, menu engine, AI generation, views, and interaction. The seven JavaScript source sections still share one runtime scope; this is a low-risk source separation, not an ES-module conversion. Their concatenation and the template produce the single deployable `index.html` with no dependencies. Run `npm run build` after source edits, commit the output, and use `npm test` to check byte-for-byte reproducibility and regression tests. Do not edit the generated index directly.
+
+The durable job and browser day-by-day compatibility path now send up to six recent canonical ingredient combinations (bounded to 190 characters) to guide variety. Repeat combinations are reported as an informational metric in the menu; they are not hard failures, because limited budgets and exclusions may make repetitions reasonable. The Worker rejects oil-only recipes. These changes do not certify nutritional adequacy or prove improved live model quality; real provider acceptance remains required.
+
+No production deploy or paid request was performed.
