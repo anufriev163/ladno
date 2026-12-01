@@ -2,7 +2,7 @@ name: Offline PR checks
 on:
   pull_request:
   push:
-    branches: ['audit/**']
+    branches: [main, 'audit/**']
 permissions:
   contents: read
 jobs:
