@@ -171,16 +171,49 @@ function syncBudgetInput(input){const slider=document.querySelector('#budgetnum'
 let budgetReturn=['settings','shopping','plan'].includes(s.budgetReturn)?s.budgetReturn:'settings';
 function budgetScreen(){app.innerHTML=head(true)+'<main class="tab-content narrow-page"><h1>бюджет на продукты</h1>'+budgetControl()+'<button class="primary full" data-act="budget-save">сохранить</button></main>'+navigation()}
 function portableBackup(raw){
- if(!raw||raw.schema!==1||!raw.profile||typeof raw.profile!=='object'||Array.isArray(raw.profile))throw Error('Неподдерживаемый формат резервной копии.');
- const p=raw.profile;
- const keys=['quizV2','profileFlowV1','profileComplete','recipeV4','recipeV5','wishesV1','wishesV2','weekFlowV2','quantityV1','recipeV3','store','storeChoices','adults','children','childDetails','days','meals','equipment','diet','style','goal','healthRestriction','allergies','customAllergies','dislikes','customDislikes','likes','customLikes','weekLikes','weekDislikes','weekCustomLikes','weekCustomDislikes','pantry','budget','plan','checked','aiRecipes','source','nutritionProfile','customFoods','extras','localPrices','localPriceBook'];
- const out=Object.fromEntries(keys.filter(k=>Object.hasOwn(p,k)).map(k=>[k,p[k]]));
- if(!Number.isInteger(out.adults)||out.adults<0||out.adults>20||!Number.isInteger(out.budget)||out.budget<0||out.budget>20000||!Array.isArray(out.days)||!Array.isArray(out.meals)||!Array.isArray(out.plan)||out.plan.length>28)throw Error('Повреждённая анкета или меню.');
- if(out.plan.some(x=>!x||!Number.isInteger(x.id)||x.id<0||!out.days.includes(x.day)||!out.meals.includes(x.meal)))throw Error('Повреждённое меню.');
- // Imported recipes are not trusted as server-verified. Keep the questionnaire
- // and price settings, but require a new generation for imported AI menus.
- const dropped=out.plan.length>0;
- out.plan=[];out.aiRecipes=[];out.checked=[];out.source='';out.view=out.profileComplete?'plan':'quiz';out.step=0;
+ const record=x=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
+ const fail=k=>{throw Error('Повреждённое поле резервной копии: '+k+'.')};
+ if(!record(raw)||raw.schema!==1||!record(raw.profile))throw Error('Неподдерживаемый формат резервной копии.');
+ const p=raw.profile,out={};
+ const integer=(k,min,max,defaultValue)=>{const v=p[k]===undefined?defaultValue:p[k];if(!Number.isInteger(v)||v<min||v>max)fail(k);out[k]=v};
+ const list=(k,max,accept,defaultValue=[])=>{const v=p[k]===undefined?defaultValue:p[k];if(!Array.isArray(v)||v.length>max||v.some(x=>!accept(x)))fail(k);out[k]=[...new Set(v)]};
+ const choice=(k,options,defaultValue)=>{const v=p[k]===undefined?defaultValue:p[k];if(!options.includes(v))fail(k);out[k]=v};
+ const str=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.length<=max;
+ integer('adults',0,20,1);integer('children',0,20,0);integer('budget',0,20000,4500);
+ list('days',7,x=>Number.isInteger(x)&&x>=0&&x<=6,[0,1,2,3,4,5,6]);
+ list('meals',4,x=>['Завтрак','Обед','Ужин','Перекусы'].includes(x),['Завтрак','Обед','Ужин']);
+ list('equipment',6,x=>equipmentList.includes(x),['Плита']);
+ list('storeChoices',stores.length,x=>stores.includes(x),stores.includes(p.store)?[p.store]:[]);
+ out.store=out.storeChoices[0]||'';
+ choice('diet',['Без ограничений','Вегетарианское','Веганское','Без мяса','Низкоуглеводное','Высокобелковое','Высокоуглеводное','Сбалансированное'],'Без ограничений');
+ choice('style',['Разнообразие','Быстро и просто'],'Разнообразие');
+ choice('goal',['Обычное питание','Поддержание веса','Набор мышечной массы','Спортивное питание','Снижение веса','Восстановление после тренировок'],'Обычное питание');
+ choice('healthRestriction',['Нет','Есть рекомендации врача','Не уверен'],'Нет');
+ list('allergies',Object.keys(allergens).length,x=>Object.hasOwn(allergens,x));
+ list('customAllergies',20,x=>str(x,70)&&!!norm(x));
+ const ids=new Set([...baseFoodIds,...Object.keys(expandedCatalog)]);
+ const custom=p.customFoods??[];if(!Array.isArray(custom)||custom.length>120||custom.some(x=>!record(x)||!customId(x.id)||!str(x.name,100)||!norm(x.name)))fail('customFoods');
+ out.customFoods=[...new Map(custom.filter(x=>!ids.has(x.id)).map(x=>[x.id,{id:x.id,name:x.name}])).values()];
+ for(const x of out.customFoods)ids.add(x.id);
+ for(const k of ['likes','dislikes','pantry','weekLikes','weekDislikes'])list(k,120,x=>typeof x==='string'&&ids.has(x));
+ for(const k of ['customLikes','customDislikes','weekCustomLikes','weekCustomDislikes'])list(k,60,x=>str(x,100)&&!!norm(x));
+ const children=p.childDetails??[];if(!Array.isArray(children)||children.length>out.children||children.some(x=>!record(x)||!['',...childGroups].includes(x.age)||![null,0,.5,.75,1].includes(x.portion)))fail('childDetails');
+ out.childDetails=children.map(x=>({age:x.age,portion:x.portion}));
+ const bio=p.nutritionProfile??{};if(!record(bio))fail('nutritionProfile');
+ out.nutritionProfile={share:false};
+ for(const [k,min,max] of [['age',18,120],['height',100,250],['weight',30,350]]){const v=bio[k];if(v==null)continue;if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max||(k==='age'&&!Number.isInteger(v)))fail(k);out.nutritionProfile[k]=v}
+ for(const [k,options] of [['activity',['не указано','малоподвижный','умеренно активный','активный','регулярные тренировки']],['body',['не указано','стройное','среднее','крупное']]]){if(bio[k]!==undefined){if(!options.includes(bio[k]))fail(k);out.nutritionProfile[k]=bio[k]}}
+ const book=p.localPriceBook??{};if(!record(book))fail('localPriceBook');
+ if(book.store!==undefined&&book.store!==''&&!stores.includes(book.store))fail('localPriceBook.store');
+ if(book.city!==undefined&&(typeof book.city!=='string'||book.city.length>80))fail('localPriceBook.city');
+ const rows=book.rows??{};if(!record(rows)||Object.keys(rows).length>PRICE_BOOK_MAX)fail('localPriceBook.rows');
+ if(Object.keys(rows).some(k=>!ids.has(k)||!record(rows[k])||!Number.isSafeInteger(rows[k].cents)||!Number.isInteger(rows[k].pack)||typeof rows[k].weighted!=='boolean'||!Number.isFinite(rows[k].updated)))fail('localPriceBook.rows');
+ out.localPriceBook=sanitizePriceBook(book);
+ // Only canonical products are eligible for AI pricing; no imported recipes or recovery capabilities.
+ if(p.profileComplete!==undefined&&typeof p.profileComplete!=='boolean')fail('profileComplete');
+ if(p.plan!==undefined&&(!Array.isArray(p.plan)||p.plan.length>28))fail('plan');
+ const dropped=!!p.plan?.length;
+ Object.assign(out,{quizV2:true,profileFlowV1:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,profileComplete:p.profileComplete===true,plan:[],aiRecipes:[],checked:[],source:'',view:p.profileComplete===true?'plan':'quiz',step:0});
  return {profile:out,dropped};
 }
 async function importLocalData(file){
@@ -189,17 +222,17 @@ async function importLocalData(file){
  try{
   const {profile,dropped}=portableBackup(JSON.parse(await file.text()));
   if(!confirm('Заменить анкету и настройки на этом устройстве? '+(dropped?'Меню из копии нужно будет составить заново. ':'')+'Текущее меню и отметки покупок будут удалены.'))return;
-  if(serverJob){alert('Сначала завершите или отмените текущий серверный подбор.');return}
+  if(aiBusy||serverJob||readServerJob()){alert('Сначала завершите или отмените текущий серверный подбор.');return}
   localStorage.setItem('ladno-v1',JSON.stringify(profile));localStorage.removeItem(weeklyResumeKey);location.reload();
  }catch(e){alert('Не удалось восстановить данные. '+String(e.message||'').slice(0,160))}
 }
 function exportLocalData(){
- try{const data={schema:1,exportedAt:new Date().toISOString(),profile:JSON.parse(localStorage.getItem('ladno-v1')||'{}'),weeklyResume:JSON.parse(localStorage.getItem(weeklyResumeKey)||'null')};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='nalegke-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch{alert('Не удалось выгрузить данные.')}
+ try{const data={schema:1,exportedAt:new Date().toISOString(),profile:portableBackup({schema:1,profile:s}).profile};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='nalegke-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch{alert('Не удалось выгрузить данные.')}
 }
 async function deleteLocalData(){
  if(!confirm('Удалить анкету, меню и список покупок с этого устройства? Восстановить их в приложении будет нельзя.'))return;
  try{if(serverJob&&!await cancelServerJob()&&!confirm('Не удалось отменить серверную задачу. Данные на устройстве будут удалены, а серверная задача может храниться до 48 часов. Продолжить?'))return;localStorage.removeItem('ladno-v1');localStorage.removeItem(weeklyResumeKey);localStorage.removeItem(serverJobKey);sessionCache=null;location.reload()}catch{alert('Не удалось удалить данные. Проверьте настройки браузера.')}
 }
-function settingsScreen(){app.innerHTML=head(false)+'<main class="tab-content narrow-page"><h1>настройки</h1><button class="settings-row" data-act="view" data-val="quiz">изменить анкету <span aria-hidden="true">›</span></button><button class="settings-row" data-act="budget-edit">бюджет <span class="settings-value">'+money(s.budget)+' ›</span></button><button class="settings-row optional-setting" data-act="view" data-val="profile">профиль питания <span aria-hidden="true">›</span></button><a class="settings-row" href="api-check.html">проверка ИИ <span aria-hidden="true">›</span></a><div class="local-price-settings">'+(s.storeChoices.length?priceEditorMarkup(Object.keys(food).filter(k=>baseFoodIds.has(k)||customAllowed(k)).map(k=>({k}))):'<p class="small-note">Для своих цен сначала выберите магазин в анкете.</p>')+'</div><h2>данные на устройстве</h2><p class="small-note">анкета, меню и отметки покупок хранятся в этом браузере. для переноса анкеты на другое устройство используйте резервную копию. автоматической синхронизации пока нет. серверный подбор доступен с того же браузера и подключения к сети. экспорт содержит ваши персональные настройки — храните файл безопасно.</p><button class="settings-row" data-act="export-data">выгрузить данные <span aria-hidden="true">›</span></button><label class="settings-row">восстановить анкету из файла <input type="file" id="backup-import" accept=".json,application/json" aria-label="Восстановить анкету из файла"></label><button class="settings-row" data-act="delete-data">удалить локальные данные <span aria-hidden="true">›</span></button></main>'+navigation()}
+function settingsScreen(){app.innerHTML=head(false)+'<main class="tab-content narrow-page"><h1>настройки</h1><button class="settings-row" data-act="view" data-val="quiz">изменить анкету <span aria-hidden="true">›</span></button><button class="settings-row" data-act="budget-edit">бюджет <span class="settings-value">'+money(s.budget)+' ›</span></button><button class="settings-row optional-setting" data-act="view" data-val="profile">профиль питания <span aria-hidden="true">›</span></button><a class="settings-row" href="api-check.html">проверка ИИ <span aria-hidden="true">›</span></a><div class="local-price-settings">'+(s.storeChoices.length?priceEditorMarkup(Object.keys(food).filter(k=>baseFoodIds.has(k)||customAllowed(k)).map(k=>({k}))):'<p class="small-note">Для своих цен сначала выберите магазин в анкете.</p>')+'</div><h2>данные на устройстве</h2><p class="small-note">анкета, меню и отметки покупок хранятся в этом браузере. для переноса анкеты на другое устройство используйте резервную копию. автоматической синхронизации пока нет. серверный подбор доступен с того же браузера и подключения к сети. копия содержит анкету и свои цены, но не меню и серверные ключи. храните файл безопасно.</p><button class="settings-row" data-act="export-data">выгрузить данные <span aria-hidden="true">›</span></button><label class="settings-row">восстановить анкету из файла <input type="file" id="backup-import" accept=".json,application/json" aria-label="Восстановить анкету из файла"></label><button class="settings-row" data-act="delete-data">удалить локальные данные <span aria-hidden="true">›</span></button></main>'+navigation()}
 function profileScreen(){app.innerHTML=head(true)+'<main class="tab-content narrow-page"><h1>профиль питания</h1>'+bioFields()+'<button class="primary full" data-act="profile-save">сохранить</button></main>'+navigation()}
 function saveProfile(){if(!saveBioFields())return;s.view='settings';save();render()}
