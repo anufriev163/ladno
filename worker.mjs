@@ -5,7 +5,7 @@ const generatePrompt="Ты составляешь новые домашние р
 // Keep validation independent of the model's JSON mode and reasoning settings.
 const cookingActions={wash:'Промойте',chop:'Нарежьте',grate:'Натрите',mix:'Смешайте',blend:'Измельчите блендером',boil:'Отварите до полной готовности',stew:'Потушите до полной готовности',fry:'Обжарьте до полной готовности',bake:'Запеките до полной готовности',microwave:'Приготовьте в микроволновке до полной готовности',serve:'Подайте вместе'};
 const cookingEquipment={boil:['Плита','Мультиварка'],stew:['Плита','Мультиварка'],fry:['Плита','Мультиварка','Аэрогриль'],bake:['Духовка','Мультиварка','Аэрогриль'],microwave:['Микроволновка'],blend:['Блендер']};
-const structuredRecipes=data=>data.recipeSteps===true||data.profile.allergies.length>0;
+const structuredRecipes=data=>data.mode==='generate';
 function safeDefaultSteps(ingredients,equipment){
  const ids=Object.keys(ingredients),hot=ids.filter(heatRequired);
  if(!hot.length)return [{action:'serve',ids}];
@@ -32,6 +32,8 @@ function renderCookingSteps(recipe,catalog,ingredients,availableEquipment){
   const required=cookingEquipment[step.action];
   if(required){const appliance=availableEquipment.find(x=>required.includes(x));if(!appliance)return null;equipment.add(appliance)}
   if(step.ids.some(id=>typeof id!=='string'||id!=='water'&&!Object.hasOwn(ingredients,id)))return null;
+  // A raw heat-required ingredient must never be served before cooking.
+  if(step.action==='serve'&&step.ids.some(id=>heatRequired(id)&&!cooked.has(id)))return null;
   for(const id of step.ids){used.add(id);if(required&&step.action!=='blend')cooked.add(id)}
   lines.push(cookingActions[step.action]+': '+step.ids.map(id=>id==='water'?'вода':catalog[id].name.toLocaleLowerCase('ru')).join(', ')+'.');
  }
@@ -58,7 +60,7 @@ function providerBody(data,profile,catalog,candidates){
  return {model:'ds/deepseek-v4-flash',thinking:{type:'disabled'},reasoning_effort:'none',response_format:{type:'json_object'},messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify({profile,catalog,...(generate?{}:{candidates}),correction:String(data.correction||'').slice(0,500)})}],max_tokens:generate?Math.min(10000,Math.max(1600,1000+500*slots)):2000,stream:false};
 }
 const customId=k=>typeof k==='string'&&/^user_[a-z0-9]{8,24}$/.test(k);
-const knownId=k=>ids.has(k)||customId(k);
+const knownId=k=>ids.has(k)||Object.hasOwn(expandedCatalog,k);
 const expandedCatalog={"user_017c197v":{"name":"Авокадо","limits":{"serving":120,"daily":180,"weekly":700},"heat":false},"user_01b55e0v":{"name":"Груша","limits":{"serving":200,"daily":300,"weekly":1400},"heat":false},"user_00jmqo6l":{"name":"Киви","limits":{"serving":180,"daily":250,"weekly":1000},"heat":false},"user_018wf04f":{"name":"Гранат","limits":{"serving":150,"daily":200,"weekly":800},"heat":false},"user_01ca56fr":{"name":"Лимон","limits":{"serving":30,"daily":60,"weekly":250},"heat":false},"user_01b0fnlb":{"name":"Мандарин","limits":{"serving":200,"daily":300,"weekly":1400},"heat":false},"user_000vcnlb":{"name":"Хурма","limits":{"serving":200,"daily":300,"weekly":1000},"heat":false},"user_01rqs719":{"name":"Слива","limits":{"serving":180,"daily":250,"weekly":1000},"heat":false},"user_00n43375":{"name":"Манго","limits":{"serving":180,"daily":250,"weekly":1000},"heat":false},"user_01diwkmh":{"name":"Голубика","limits":{"serving":125,"daily":200,"weekly":700},"heat":false},"user_00qqwcmt":{"name":"Цветная капуста","limits":{"serving":200,"daily":300,"weekly":1400},"heat":false},"user_01pz6bu7":{"name":"Болгарский перец","limits":{"serving":180,"daily":250,"weekly":1100},"heat":false},"user_00kv3hgp":{"name":"Редис","limits":{"serving":120,"daily":200,"weekly":700},"heat":false},"user_00af9rk2":{"name":"Тыква","limits":{"serving":200,"daily":300,"weekly":1400},"heat":false},"user_01sxcb4l":{"name":"Шпинат","limits":{"serving":100,"daily":150,"weekly":500},"heat":false},"user_01ne4xnv":{"name":"Чеснок","limits":{"serving":10,"daily":15,"weekly":70},"heat":false},"user_00vnvry0":{"name":"Киноа","limits":{"serving":100,"daily":130,"weekly":650},"heat":true},"user_017ukexs":{"name":"Булгур","limits":{"serving":120,"daily":150,"weekly":700},"heat":true},"user_01jjbohh":{"name":"Кускус","limits":{"serving":120,"daily":150,"weekly":700},"heat":true},"user_01a590q8":{"name":"Моцарелла","limits":{"serving":75,"daily":100,"weekly":420},"heat":false},"user_016m38m0":{"name":"Сметана","limits":{"serving":40,"daily":80,"weekly":350},"heat":false},"user_001rky2m":{"name":"Говядина","limits":{"serving":200,"daily":300,"weekly":1400},"heat":true},"user_01huw6rj":{"name":"Треска","limits":{"serving":200,"daily":300,"weekly":1400},"heat":true},"user_00r8gw0q":{"name":"Тунец","limits":{"serving":200,"daily":300,"weekly":1400},"heat":true},"user_010zm8xy":{"name":"Фарш говяжий","limits":{"serving":200,"daily":300,"weekly":1400},"heat":true}};
 const normalizeFood=x=>String(x).toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^а-яa-z0-9]+/g,' ').trim();
 const heatRequired=k=>['chicken','fish','turkey','pork','egg','rice','buck','pasta','potato','lentil','flour','millet'].includes(k)||expandedCatalog[k]?.heat===true;
@@ -68,6 +70,24 @@ const allergenIds={Молоко:['milk','curd','yogurt','cheese','kefir'],Яйц
 const crossContactIds=['bread','pasta','flour','oats','oil','cheese','yogurt','curd','fish','beans','chickpea','peas','kefir','millet'];
 function excludedIngredients(profile,catalog){
  const excluded=new Set(profile.dislikes);
+ const dairy=['milk','curd','yogurt','cheese','kefir','user_01a590q8','user_016m38m0'];
+ const meat=['chicken','turkey','pork','user_001rky2m','user_010zm8xy'];
+ const fish=['fish','user_01huw6rj','user_00r8gw0q'];
+ const gluten=['oats','flour','pasta','bread','cookie','user_017ukexs','user_01jjbohh'];
+ const diet=profile.diet;
+ if(['Веганское','Вегетарианское','Без мяса'].includes(diet))for(const id of meat)excluded.add(id);
+ if(['Веганское','Вегетарианское'].includes(diet))for(const id of fish)excluded.add(id);
+ if(diet==='Веганское')for(const id of [...dairy,'egg','cookie','chocolate'])excluded.add(id);
+ if(diet==='Низкоуглеводное')for(const id of ['oats','rice','buck','pasta','potato','flour','bread','banana','apple','millet','chickpea','user_017ukexs','user_01jjbohh','user_00vnvry0','cookie','chocolate'])excluded.add(id);
+ const blocked=[...profile.customDislikes,...profile.dislikeNames,...profile.allergies].map(normalizeFood).filter(Boolean);
+ for(const [id,row] of Object.entries(catalog)){
+  const name=normalizeFood(row.name);
+  if(blocked.some(x=>x===name||(x.length>=5&&name.includes(x))))excluded.add(id);
+  if(profile.allergies.length&&['cookie','chocolate'].includes(id))excluded.add(id);
+ }
+ if(profile.allergies.includes('Молоко'))for(const id of dairy)excluded.add(id);
+ if(profile.allergies.includes('Рыба')||profile.allergies.includes('Морепродукты'))for(const id of fish)excluded.add(id);
+ if(profile.allergies.includes('Глютен'))for(const id of gluten)excluded.add(id);
  for(const allergy of profile.allergies){
   for(const id of allergenIds[allergy]||[])excluded.add(id);
   if(['Орехи','Арахис','Соя','Кунжут','Морепродукты'].includes(allergy))for(const id of crossContactIds)excluded.add(id);
@@ -223,7 +243,7 @@ export default {
    return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600','Vary':'Origin'}})
   }
   const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA;
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v7',api:3,capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps'],foodIds:[...ids]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v8',api:3,capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps'],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path==='/api/products'&&req.method==='GET'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    const q=(new URL(req.url).searchParams.get('q')||'').trim();
@@ -277,7 +297,7 @@ export default {
     const reasoning=reasoningTokens>0||out.choices[0].message.reasoning_content||out.choices[0].message.reasoning?'returned':completion.thinking.type;
     return send({content:JSON.stringify(checked),generation:{model:completion.model,reasoning,reasoningTokens:Number.isSafeInteger(reasoningTokens)?reasoningTokens:null}});
    }
-   const options=new Map(candidates.map(x=>[x.id,x.type])),seen=new Set();
+   const excluded=excludedIngredients(p,data.catalog);const options=new Map(candidates.filter(x=>Object.keys(x.ingredients).every(id=>!excluded.has(id))).map(x=>[x.id,x.type])),seen=new Set();
    if(!Array.isArray(result?.plan)||result.plan.length!==p.days.length*p.meals.length||!result.plan.every(x=>{if(!x||!p.days.includes(x.day)||!p.meals.includes(x.meal)||options.get(x.id)!==x.meal)return false;const k=x.day+'|'+x.meal;if(seen.has(k))return false;seen.add(k);return true}))return send({error:'Invalid model response'},502);
    return send({content:JSON.stringify({plan:result.plan.map(({day,meal,id})=>({day,meal,id})),note:typeof result.note==='string'?result.note.slice(0,700):''})});
   }catch{return send({error:'Generation temporarily unavailable',code:controller.signal.aborted?'TIMEOUT':'INTERNAL_ERROR',stage:'processing'},502)}finally{clearTimeout(timer);req.signal.removeEventListener('abort',abort)}
