@@ -254,6 +254,17 @@ export class MenuQuota {
  constructor(ctx,env){this.ctx=ctx;this.env=env}
  async fetch(req){
   const data=await req.json(), now=Date.now(),day=new Date(now).toISOString().slice(0,10);
+  if(new URL(req.url).pathname==='/aux'){
+   const policy={products:{global:120,perIP:12},session:{global:60,perIP:6}}[data.kind];
+   if(!policy||typeof data.ip!=='string'||!/^[a-f0-9]{64}$/.test(data.ip))return json({code:'INVALID_AUX'},400);
+   const bucket=Math.floor(now/60000),retryAfter=Math.max(1,Math.ceil(((bucket+1)*60000-now)/1000));
+   return this.ctx.storage.transaction(async tx=>{
+    let s=await tx.get('aux');if(!s||s.bucket!==bucket)s={bucket,used:0,ips:{}};
+    const count=s.ips[data.ip]||0;
+    if(s.used>=policy.global||count>=policy.perIP)return json({code:'AUX_RATE_LIMIT',retryAfter},429);
+    s.used++;s.ips[data.ip]=count+1;await tx.put('aux',s);return json({ok:true});
+   });
+  }
   const diagnostic=data.diagnostic===true;
   const daily=Math.max(1,Math.min(200,Math.floor(Number(diagnostic?this.env.DAILY_TEST_AI_LIMIT:this.env.DAILY_AI_LIMIT)||(diagnostic?20:50))));
   const maxActive=Math.max(1,Math.min(20,Math.floor(Number(this.env.MAX_ACTIVE_AI)||4)));
@@ -278,6 +289,15 @@ export class MenuQuota {
 async function quotaIdentity(req,env){
  const key=await signingKey(env.SESSION_SIGNING_KEY||env.ANYMODEL_API_KEY);
  return hex(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode('quota|'+clientIP(req))));
+}
+async function reserveAux(req,env,kind){
+ try{
+  const ip=await quotaIdentity(req,env),stub=env.MENU_QUOTA.get(env.MENU_QUOTA.idFromName('aux-'+kind));
+  const result=await stub.fetch('https://quota.internal/aux',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,ip})});
+  if(result.ok)return null;
+  if(result.status===429)return {status:429,data:await result.json()};
+ }catch{}
+ return {status:503,data:{code:'QUOTA_UNAVAILABLE'}};
 }
 async function runMenu(data,env,ip,diagnostic=false,signal){
  const send=(data,status=200)=>json(data,status);
@@ -542,6 +562,7 @@ export default {
    if(!session.required||!session.configured)return send({error:'Session service unavailable',code:'NOT_CONFIGURED'},503);
    let data;try{data=await readJSON(req)}catch{return send({error:'Invalid JSON'},400)}
    if(typeof data?.token!=='string'||!data.token||data.token.length>2048)return send({error:'Invalid verification token',code:'VERIFY_REQUIRED'},400);
+   const reserved=await reserveAux(req,env,'session');if(reserved)return send(reserved.data,reserved.status);
    try{
     const body=new URLSearchParams({secret:env.TURNSTILE_SECRET,response:data.token,...(clientIP(req)!=='unknown'?{remoteip:clientIP(req)}:{})});
     const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body,signal:AbortSignal.timeout(10000),redirect:'error'});
@@ -558,6 +579,7 @@ export default {
    url.search=new URLSearchParams({tagtype:'ingredients',lc:'ru',string:q,limit:'25'}).toString();
    try{
     const cached=await caches.default.match(new Request(url.toString()));if(cached){const data=await cached.json();return send(data)}
+    const reserved=await reserveAux(req,env,'products');if(reserved)return send(reserved.data,reserved.status);
     const response=await fetch(url.toString(),{headers:{'User-Agent':'Nalegke/1.0 (https://anufriev163.github.io/ladno/)'},signal:AbortSignal.timeout(6000),redirect:'error'});
     if(!response.ok)return send({error:'Catalog temporarily unavailable'},503);
     const data=await response.json();const suggestions=[...new Set((Array.isArray(data.suggestions)?data.suggestions:[]).filter(x=>typeof x==='string'&&x.length<=70&&/[а-яё]/i.test(x)&&!/[<>]/.test(x)))].slice(0,25);
