@@ -95,5 +95,5 @@ test('Turnstile verification is required; signed sessions are IP-bound and diagn
  assert.equal((await request('/api/menu',data,{'X-Menu-Session':session})).status,200);
  assert.equal((await request('/api/menu',data,{'X-Menu-Test-Key':'wrong'})).status,403);
  assert.equal((await request('/api/menu',data,{'X-Menu-Test-Key':env.MENU_TEST_KEY})).status,200);
- assert.deepEqual(namespaces,['global','diagnostic']);assert.equal(upstream,2);
+ assert.deepEqual(namespaces,['aux-session','global','diagnostic']);assert.equal(upstream,2);
 });
