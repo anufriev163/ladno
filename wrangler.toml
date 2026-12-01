@@ -7,6 +7,9 @@ keep_vars = true
 
 [vars]
 DAILY_AI_LIMIT = "50"
+DAILY_TEST_AI_LIMIT = "12"
+MAX_ACTIVE_AI = "4"
+REQUIRE_TURNSTILE = "true"
 
 [[durable_objects.bindings]]
 name = "MENU_QUOTA"
