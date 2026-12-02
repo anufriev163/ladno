@@ -50,10 +50,14 @@ try{
    await page.locator('.meal-open').first().click();await heading('Овсянка с бананом');
    await page.getByRole('heading',{name:'Ингредиенты',exact:true}).waitFor();
    await page.getByRole('heading',{name:'Приготовление',exact:true}).waitFor();
+   assert.equal(await page.locator('.recipe-kicker span').count(),2);
+   assert.ok(await page.locator('.recipe-method .steps li').count()>0);
    await width();await page.screenshot({path:screenshots+'/recipe.png',fullPage:true});
    await page.locator('nav [data-val="shopping"]').click();await heading('Список покупок');await width();await page.screenshot({path:screenshots+'/shopping.png',fullPage:true});
+   const progress=page.locator('.shopping-progress progress');assert.equal(await progress.getAttribute('value'),'0');
    const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();assert.equal(await checkbox.isChecked(),true);
-   await page.reload({waitUntil:'domcontentloaded'});await heading('Список покупок');assert.equal(await checkbox.isChecked(),true);
+   assert.equal(await progress.getAttribute('value'),'1');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Список покупок');assert.equal(await checkbox.isChecked(),true);assert.equal(await progress.getAttribute('value'),'1');
    await page.locator('.local-price-editor summary').click();
    await page.locator('#local-price-city').fill('Самара');
    await page.locator('[data-act="price-scope"]').click();

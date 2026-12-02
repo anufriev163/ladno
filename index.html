@@ -588,6 +588,50 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 @media(min-width:960px){.plan-page .week-grid.single-day,.plan-page .week-picker,.plan-page .plan-insights{max-width:780px}.plan-page .single-day .day-section{padding:24px}.daily-macros>div{padding:12px 16px}}
 @media(max-width:599px){.week-picker{gap:5px;margin-bottom:16px}.week-day{min-height:48px;font-size:.875rem;border-radius:12px}.plan-page .single-day .day-section{padding:15px}.plan-page .single-day .meal-open{min-height:90px}}
 @media(hover:hover) and (pointer:fine){.week-day:not(:disabled):not(.is-selected):hover{background:var(--accent-soft)}}
+
+/* v17: shopping and recipe share the fresh green design system. */
+.shopping-page>h1{margin-bottom:6px;letter-spacing:-.04em}
+.shopping-subtitle{margin:0 0 24px;font-size:.9375rem;color:var(--muted)}
+.shopping-page .shopping-summary{padding:22px;border-radius:22px}
+.shopping-page .shopping-total{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.shopping-page .shopping-total>small{font-size:.875rem;color:var(--muted)}
+.shopping-page .shopping-total .amount{font-size:clamp(2rem,8vw,2.7rem);font-weight:750;color:var(--accent-ink);line-height:1.15}
+.shopping-budget-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:.875rem;border-top:1px solid var(--surface-line);padding-top:14px;margin-top:16px}
+.shopping-budget-row b{font-variant-numeric:tabular-nums;font-weight:650}
+.shopping-summary .budget-note{font-size:.9375rem;color:var(--accent-ink);font-weight:550;margin-top:10px}
+.shopping-summary .budget-note.is-over-budget{color:var(--danger)}
+.shopping-summary .budget-adjust{color:var(--accent-ink);font-size:.875rem;min-height:44px}
+.shopping-page .shopping-summary .small-note{font-size:.8125rem;margin:10px 0 0}
+.shopping-progress{display:flex;align-items:center;gap:12px;margin:0 0 24px}
+.shopping-progress span{font-size:.8125rem;color:var(--accent-ink);font-weight:600;font-variant-numeric:tabular-nums}
+.shopping-progress progress{appearance:none;-webkit-appearance:none;display:block;flex:1;min-width:0;width:100%;height:8px;border:0;border-radius:8px;background:var(--accent-soft);color:var(--accent-fill);overflow:hidden}
+.shopping-progress progress::-webkit-progress-bar{background:var(--accent-soft);border-radius:8px}
+.shopping-progress progress::-webkit-progress-value{background:var(--accent-fill);border-radius:8px}
+.shopping-progress progress::-moz-progress-bar{background:var(--accent-fill);border-radius:8px}
+.shopping-page .grocery-group{background:var(--surface-day);border:1px solid var(--surface-line);border-radius:18px;padding:14px 14px 4px;margin:0 0 12px}
+.shopping-page .grocery-group h3{margin:0 0 2px;color:var(--accent-ink);font-size:.9375rem}
+.shopping-page .grocery-group .grocery{border-color:var(--surface-line);min-height:70px}
+.shopping-page .grocery-group .grocery:last-child{border-bottom:0}
+.shopping-page .grocery-check input{border-color:var(--accent-ink)}
+.shopping-page .grocery-check input:checked{border-color:var(--accent-fill)}
+.shopping-page .copy-button,.recipe-tools .secondary{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);border-radius:13px}
+.shopping-page .shopping-actions .info-details,.recipe-content>.info-details{border:1px solid var(--surface-line);border-radius:16px;margin:10px 0;padding:0 16px}
+.shopping-page .shopping-actions .info-details>summary,.recipe-content>.info-details>summary{min-height:56px}
+.shopping-page .shopping-actions .info-details>summary::after,.recipe-content>.info-details>summary::after{color:var(--accent-ink);background-color:var(--accent-soft)}
+.shopping-page .order-area .primary{background:var(--accent-fill);color:var(--accent-on-fill);border-color:var(--accent-fill)}
+.recipe-intro{background:var(--surface-day);border:1px solid var(--surface-line);border-radius:22px;padding:22px;margin:0 0 24px}
+.recipe-kicker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.recipe-kicker span{background:var(--accent-soft);color:var(--accent-ink);border-radius:100px;padding:5px 10px;font-size:.8125rem;font-weight:600}
+.recipe-intro h1{margin:0 0 12px;letter-spacing:-.04em}
+.recipe-intro .recipe-serving{margin:0;font-size:.9375rem}
+.recipe-content .ingredients{padding:0 16px;background:var(--surface-day)}
+.recipe-content .ingredients .row{border-color:var(--surface-line)}
+.recipe-content .recipe-method .steps{padding-left:0;list-style-position:inside;margin:0}
+.recipe-content .recipe-method .steps li{background:var(--surface-day);border:1px solid var(--surface-line);border-radius:14px;margin:0 0 10px;padding:15px 16px;line-height:1.55}
+.recipe-content .recipe-method .steps li::marker{font-weight:750;color:var(--accent-ink)}
+.recipe-tools{margin:16px 0 0}
+@media(max-width:599px){.shopping-page .shopping-summary{padding:18px}.shopping-page .grocery-group{padding-inline:12px}.recipe-intro{padding:18px}.recipe-content .recipe-method .steps li{padding:13px 14px}}
+@media(min-width:960px){.recipe-intro{max-width:780px}.recipe-content>.info-details{max-width:780px}}
 </style></head><body><div id="app"></div><script>
 'use strict';
 const days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'], fullDays=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
@@ -1562,15 +1606,16 @@ function shopping(){
  const cost=total(),unpriced=missingPrices(),overBudget=cost>s.budget;
  const referenced=b.filter(x=>priceStatus(x.k)==='reference').length,stale=b.filter(x=>priceStatus(x.k)==='stale').length,manual=b.filter(x=>priceStatus(x.k)==='manual').length,expired=b.filter(x=>localQuoteStatus(x.k)==='manual-expired').length;
  const freshValue=b.reduce((n,x)=>n+(priceStatus(x.k)==='reference'?(x.price||0):0),0),coverage=cost>0?Math.min(100,Math.round(freshValue/cost*100)):0;
+ const progress=b.length?Math.round(done/b.length*100):0;
  const budgetText=overBudget?(unpriced?'По известным ценам выше бюджета на ':'Выше бюджета на ')+money(cost-s.budget):unpriced?'Бюджет проверен по известной части списка':'Примерный остаток '+money(s.budget-cost);
  const sources='<details class="info-details"><summary>Источники цен</summary><p>'+coverage+'% расчётной суммы · '+referenced+' из '+b.length+' позиций имеют ценовой ориентир из каталога пятёрочки за последние 7 дней. '+(stale?stale+' позиций — более старые ориентиры. ':'')+'Свои цены: '+manual+' из '+b.length+'. '+(expired?expired+' своих цен устарели и заменены справочными. ':'')+'Остальные позиции — оценки или неизвестные цены. Регион, наличие и цена на кассе автоматически не проверены.</p></details>';
- app.innerHTML=head(false)+'<main class="tab-content shopping-page"><h1>Список покупок</h1>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small>Ориентировочно</small><div class="amount">'+priceTotal()+'</div></div><p class="budget-note">'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p><p class="small-note">цены — справочные оценки и, если добавлены, ваши цены. не кассовая стоимость.'+(s.pantry.length?' продукты, отмеченные как домашние, считаются имеющимися в достаточном количестве.':'')+'</p>'+(overBudget?'<button class="link budget-adjust" data-act="budget-edit">Изменить бюджет</button>':'')+'</div><section class="shopping-items" aria-label="Продукты">'+
- ((s.allergies.length||s.customAllergies.length)?'<p class="small-note allergy-shopping-note" role="note">Проверьте состав и следы аллергенов на каждой упаковке.</p>':'')+'<div class="section-heading checklist-heading"><div><h2>Продукты</h2><span class="check-count">'+done+' из '+b.length+' куплено</span></div><button class="secondary copy-button" data-act="copy" aria-label="Скопировать список">Копировать</button></div>'+
+ app.innerHTML=head(false)+'<main class="tab-content shopping-page"><h1>Список покупок</h1><p class="shopping-subtitle">На весь выбранный период · '+s.days.length+' '+(s.days.length===1?'день':s.days.length<=4?'дня':'дней')+'</p>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small>Ориентировочная стоимость</small><div class="amount">'+priceTotal()+'</div></div><div class="shopping-budget-row"><span>Бюджет на продукты</span><b>'+money(s.budget)+'</b></div><p class="budget-note '+(overBudget?'is-over-budget':'')+'">'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p><p class="small-note">цены — справочные оценки и, если добавлены, ваши цены. не кассовая стоимость.'+(s.pantry.length?' продукты, отмеченные как домашние, считаются имеющимися в достаточном количестве.':'')+'</p>'+'<button class="link budget-adjust" data-act="budget-edit">Изменить бюджет</button>'+'</div><section class="shopping-items" aria-label="Продукты">'+
+ ((s.allergies.length||s.customAllergies.length)?'<p class="small-note allergy-shopping-note" role="note">Проверьте состав и следы аллергенов на каждой упаковке.</p>':'')+'<div class="section-heading checklist-heading"><div><h2>Продукты</h2><span class="check-count">'+done+' из '+b.length+' куплено</span></div><button class="secondary copy-button" data-act="copy" aria-label="Скопировать список">Копировать</button></div><div class="shopping-progress"><progress value="'+done+'" max="'+Math.max(1,b.length)+'" aria-label="Куплено продуктов"></progress><span>'+progress+'%</span></div>'+
  cats.map(cat=>'<section class="grocery-group"><h3>'+esc(cat)+'</h3>'+b.filter(x=>x.cat===cat).map(x=>'<div class="grocery '+(s.checked.includes(x.k)?'done':'')+'"><label class="grocery-check"><input type="checkbox" data-check="'+esc(x.k)+'" '+(s.checked.includes(x.k)?'checked':'')+'><span><b class="itemname">'+esc(x.name)+'</b><small class="quantity">'+qty(x.buy,x.unit)+(x.product?' · '+x.packs+' уп.':'')+'</small></span></label><span class="price">'+(x.price===null?'Цена неизвестна':money(x.price))+(priceStatus(x.k)==='manual'?'<small class="price-origin">своя цена</small>':priceStatus(x.k)==='estimate'?'<small class="price-origin">оценка</small>':priceStatus(x.k)==='stale'?'<small class="price-origin">старая цена</small>':'')+'</span>'+(x.product?.url?'<a class="product-link" href="'+esc(x.product.url)+'">Открыть товар →</a>':'')+'</div>').join('')+'</section>').join('')+
  '</section><div class="shopping-actions">'+wishNotice()+priceEditorMarkup(b)+sources+priceSources(b)+orderPanel()+'</div></div></main>'+navigation()
 }
 const qty=(n,u)=>n>=1000&&u!=='шт'?`${(n/1000).toLocaleString('ru-RU',{maximumFractionDigits:2})} ${u==='мл'?'л':'кг'}`:`${n} ${u}`;
-let detail=0;function recipe(){const issue=auditPlan(s.plan);if(issue){s.view='plan';renderContent();return}const p=s.plan[detail],r=recipes[p.id];app.innerHTML=head()+`<main class="tab-content recipe-content"><div class="eyebrow">${p.meal} · ${r.time} минут</div><h1>${esc(r.name)}</h1><p class="recipe-serving">На семью (${s.adults+s.children} чел.)${s.childDetails.some(x=>x.portion===0)?'. Без питания детей до 2 лет.':''}</p><div class="recipe-layout"><section class="recipe-ingredients"><h2>Ингредиенты</h2><div class="ingredients">${Object.entries(r.ingredients).map(([k,v])=>`<div class="row"><span>${esc(food[k][0])}${s.pantry.includes(k)?' · дома':''}</span><b>${qty(Math.round(v*portions()*10)/10,food[k][4]||'г')}</b></div>`).join('')}</div></section><section class="recipe-method"><h2>Приготовление</h2><ol class="steps">${r.method.split('. ').map(t=>`<li>${esc(t.replace(/\.$/,''))}.</li>`).join('')}</ol></section></div>${nutritionDetails(calcNutrition(r))}<div class="recipe-tools"><button class="secondary" data-act="swap" data-val="${detail}">заменить блюдо</button></div></main>`+navigation()}
+let detail=0;function recipe(){const issue=auditPlan(s.plan);if(issue){s.view='plan';renderContent();return}const p=s.plan[detail],r=recipes[p.id];app.innerHTML=head()+`<main class="tab-content recipe-content"><div class="recipe-intro"><div class="recipe-kicker"><span>${esc(p.meal)}</span><span>${r.time} мин</span></div><h1>${esc(r.name)}</h1><p class="recipe-serving">На семью (${s.adults+s.children} чел.)${s.childDetails.some(x=>x.portion===0)?'. Без питания детей до 2 лет.':''}</p></div><div class="recipe-layout"><section class="recipe-ingredients"><h2>Ингредиенты</h2><div class="ingredients">${Object.entries(r.ingredients).map(([k,v])=>`<div class="row"><span>${esc(food[k][0])}${s.pantry.includes(k)?' · дома':''}</span><b>${qty(Math.round(v*portions()*10)/10,food[k][4]||'г')}</b></div>`).join('')}</div></section><section class="recipe-method"><h2>Приготовление</h2><ol class="steps">${r.method.split('. ').map(t=>`<li>${esc(t.replace(/\.$/,''))}.</li>`).join('')}</ol></section></div>${nutritionDetails(calcNutrition(r))}<div class="recipe-tools"><button class="secondary" data-act="swap" data-val="${detail}">заменить блюдо</button></div></main>`+navigation()}
 function budgetControl(){return '<div class="budget-slider"><label class="budget-amount"><span class="budget-amount-label">Точная сумма в рублях</span><span class="budget-amount-entry"><input type="number" id="budget-amount" min="0" max="20000" step="1" inputmode="numeric" required value="'+s.budget+'" aria-describedby="budget-error"><span aria-hidden="true">₽</span></span></label><input type="range" id="budgetnum" min="0" max="20000" step="1" value="'+s.budget+'" aria-label="Бюджет в рублях" aria-valuetext="'+money(s.budget)+'"><div class="row budget-ends"><small>0 ₽</small><small>20 000 ₽</small></div></div><p class="inline-error" id="budget-error" role="alert" hidden></p>'}
 function inlineError(id,msg){const el=document.querySelector('#'+id);if(el){el.hidden=false;el.textContent=msg}else alert(msg)}
 function readBudget(){const el=document.querySelector('#budget-amount'),n=el?.valueAsNumber;if(!Number.isInteger(n)||n<0||n>20000){inlineError('budget-error','введите целую сумму от 0 до 20 000 ₽');el?.focus();return false}s.budget=n;save();return true}

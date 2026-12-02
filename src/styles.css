@@ -588,3 +588,47 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 @media(min-width:960px){.plan-page .week-grid.single-day,.plan-page .week-picker,.plan-page .plan-insights{max-width:780px}.plan-page .single-day .day-section{padding:24px}.daily-macros>div{padding:12px 16px}}
 @media(max-width:599px){.week-picker{gap:5px;margin-bottom:16px}.week-day{min-height:48px;font-size:.875rem;border-radius:12px}.plan-page .single-day .day-section{padding:15px}.plan-page .single-day .meal-open{min-height:90px}}
 @media(hover:hover) and (pointer:fine){.week-day:not(:disabled):not(.is-selected):hover{background:var(--accent-soft)}}
+
+/* v17: shopping and recipe share the fresh green design system. */
+.shopping-page>h1{margin-bottom:6px;letter-spacing:-.04em}
+.shopping-subtitle{margin:0 0 24px;font-size:.9375rem;color:var(--muted)}
+.shopping-page .shopping-summary{padding:22px;border-radius:22px}
+.shopping-page .shopping-total{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.shopping-page .shopping-total>small{font-size:.875rem;color:var(--muted)}
+.shopping-page .shopping-total .amount{font-size:clamp(2rem,8vw,2.7rem);font-weight:750;color:var(--accent-ink);line-height:1.15}
+.shopping-budget-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:.875rem;border-top:1px solid var(--surface-line);padding-top:14px;margin-top:16px}
+.shopping-budget-row b{font-variant-numeric:tabular-nums;font-weight:650}
+.shopping-summary .budget-note{font-size:.9375rem;color:var(--accent-ink);font-weight:550;margin-top:10px}
+.shopping-summary .budget-note.is-over-budget{color:var(--danger)}
+.shopping-summary .budget-adjust{color:var(--accent-ink);font-size:.875rem;min-height:44px}
+.shopping-page .shopping-summary .small-note{font-size:.8125rem;margin:10px 0 0}
+.shopping-progress{display:flex;align-items:center;gap:12px;margin:0 0 24px}
+.shopping-progress span{font-size:.8125rem;color:var(--accent-ink);font-weight:600;font-variant-numeric:tabular-nums}
+.shopping-progress progress{appearance:none;-webkit-appearance:none;display:block;flex:1;min-width:0;width:100%;height:8px;border:0;border-radius:8px;background:var(--accent-soft);color:var(--accent-fill);overflow:hidden}
+.shopping-progress progress::-webkit-progress-bar{background:var(--accent-soft);border-radius:8px}
+.shopping-progress progress::-webkit-progress-value{background:var(--accent-fill);border-radius:8px}
+.shopping-progress progress::-moz-progress-bar{background:var(--accent-fill);border-radius:8px}
+.shopping-page .grocery-group{background:var(--surface-day);border:1px solid var(--surface-line);border-radius:18px;padding:14px 14px 4px;margin:0 0 12px}
+.shopping-page .grocery-group h3{margin:0 0 2px;color:var(--accent-ink);font-size:.9375rem}
+.shopping-page .grocery-group .grocery{border-color:var(--surface-line);min-height:70px}
+.shopping-page .grocery-group .grocery:last-child{border-bottom:0}
+.shopping-page .grocery-check input{border-color:var(--accent-ink)}
+.shopping-page .grocery-check input:checked{border-color:var(--accent-fill)}
+.shopping-page .copy-button,.recipe-tools .secondary{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-ink);border-radius:13px}
+.shopping-page .shopping-actions .info-details,.recipe-content>.info-details{border:1px solid var(--surface-line);border-radius:16px;margin:10px 0;padding:0 16px}
+.shopping-page .shopping-actions .info-details>summary,.recipe-content>.info-details>summary{min-height:56px}
+.shopping-page .shopping-actions .info-details>summary::after,.recipe-content>.info-details>summary::after{color:var(--accent-ink);background-color:var(--accent-soft)}
+.shopping-page .order-area .primary{background:var(--accent-fill);color:var(--accent-on-fill);border-color:var(--accent-fill)}
+.recipe-intro{background:var(--surface-day);border:1px solid var(--surface-line);border-radius:22px;padding:22px;margin:0 0 24px}
+.recipe-kicker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.recipe-kicker span{background:var(--accent-soft);color:var(--accent-ink);border-radius:100px;padding:5px 10px;font-size:.8125rem;font-weight:600}
+.recipe-intro h1{margin:0 0 12px;letter-spacing:-.04em}
+.recipe-intro .recipe-serving{margin:0;font-size:.9375rem}
+.recipe-content .ingredients{padding:0 16px;background:var(--surface-day)}
+.recipe-content .ingredients .row{border-color:var(--surface-line)}
+.recipe-content .recipe-method .steps{padding-left:0;list-style-position:inside;margin:0}
+.recipe-content .recipe-method .steps li{background:var(--surface-day);border:1px solid var(--surface-line);border-radius:14px;margin:0 0 10px;padding:15px 16px;line-height:1.55}
+.recipe-content .recipe-method .steps li::marker{font-weight:750;color:var(--accent-ink)}
+.recipe-tools{margin:16px 0 0}
+@media(max-width:599px){.shopping-page .shopping-summary{padding:18px}.shopping-page .grocery-group{padding-inline:12px}.recipe-intro{padding:18px}.recipe-content .recipe-method .steps li{padding:13px 14px}}
+@media(min-width:960px){.recipe-intro{max-width:780px}.recipe-content>.info-details{max-width:780px}}
