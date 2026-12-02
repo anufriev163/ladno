@@ -107,3 +107,7 @@ External product suggestions are now requested only by an explicit search button
 ### v16 release evidence
 
 Offline checks include Chromium and WebKit, structured recipe and portion validation, purchase checks, storage recovery and ambiguous network mutation recovery. The paid weekly workflow now requires a successful deployment smoke report with the same SHA-256 fingerprint of worker.mjs, wrangler.toml, index.html and server.mjs. Diagnostic report commits do not invalidate that fingerprint; any modification to those release files requires a new smoke test. This ties repository evidence to release inputs, not a cryptographic attestation of the live deployed Worker. The smoke deployment also checks the existing MENU_QUOTA binding. Production deployment, live weekly acceptance and real-device checks remain separate release gates.
+
+### Read-only infrastructure preflight
+
+The Infrastructure preflight workflow runs on audit-branch pushes (or manual dispatch), with no credentials, deployment, paid AI calls, or writes to production. It probes the public Worker version, static Railway version and Pages HTML, reports CORS and declared capabilities, and compares the deployed Worker version with the candidate. A successful probe is not a staging or paid acceptance test. A version mismatch is reported as an expected pre-release condition; missing or unreachable services are reported separately. Use the job summary and sanitized JSON artifact to assess the next release gate. Production binding verification remains a separate authorized operation.
