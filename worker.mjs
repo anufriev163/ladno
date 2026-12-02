@@ -433,55 +433,51 @@ function jobPublic(j){
 // One active job per pseudonymous IP; token is a random 256-bit capability
 // held in the browser. No raw IP or optional biometric fields are persisted.
 export class MenuJob {
- constructor(ctx,env){this.ctx=ctx;this.env=env;this.running=false;this.controller=null}
+ constructor(ctx,env){this.ctx=ctx;this.env=env;this.running=false;this.controller=null;this.controllerToken=null}
  async fetch(req){
   const {token,owner,payload,diagnostic=false}=await req.json(),action=new URL(req.url).pathname;
   const storage=this.ctx.storage,now=Date.now();
-  if(action==='/start'){
-   let reply=await storage.transaction(async tx=>{
-    const current=await tx.get('job');
-    if(current&&current.expiresAt>now&&sameSecret(current.token,token)){
-     if(JOB_ACTIVE.has(current.status)&&!this.running&&(await storage.getAlarm())===null)await storage.setAlarm(Math.max(now+1,current.retryAt||now+1));
-     return {status:200,data:jobPublic(current)};
-    }
+  // State and alarm updates must share one transaction. Never overwrite a
+  // newer job after awaiting a provider or after a concurrent cancellation.
+  const reply=await storage.transaction(async tx=>{
+   const current=await tx.get('job'),live=current&&current.expiresAt>now;
+   const matches=live&&sameSecret(current.token,token);
+   const ensureAlarm=async j=>{if(JOB_ACTIVE.has(j.status)&&!this.running&&(await tx.getAlarm())===null)await tx.setAlarm(Math.max(now+1,Math.min(j.expiresAt,j.retryAt||now+1)))};
+   if(action==='/start'){
+    if(matches){await ensureAlarm(current);return {status:200,data:jobPublic(current)}}
     const tombstone=await tx.get('cancelled');
     if(tombstone?.expiresAt>now&&sameSecret(tombstone.token,token))return {status:409,data:{code:'JOB_CANCELLED'}};
-    if(current&&current.expiresAt>now&&JOB_ACTIVE.has(current.status))return {status:409,data:{code:'JOB_ALREADY_ACTIVE'}};
+    if(live&&JOB_ACTIVE.has(current.status))return {status:409,data:{code:'JOB_ALREADY_ACTIVE'}};
     const day=new Date(now).toISOString().slice(0,10),previous=await tx.get('starts'),count=previous?.day===day?previous.count:0;
     if(count>=5)return {status:429,data:{code:'JOB_START_LIMIT'}};
     const j={token,owner,diagnostic:diagnostic===true,base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,manualRetries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
-    await tx.put('starts',{day,count:count+1});await tx.put('job',j);
-    await storage.setAlarm(now+1);
+    await tx.put('starts',{day,count:count+1});await tx.put('job',j);await tx.setAlarm(now+1);
     return {status:202,data:jobPublic(j)};
-   });
-   return json(reply.data,reply.status);
-  }
-  const j=await storage.get('job');
-  if(!j||!sameSecret(j.token,token)||j.expiresAt<=now){
-   // If a cancellation races the first start request, prevent that same
-   // capability from creating a new job after the client has cancelled it.
-   if(action==='/cancel'&&(!j||j.expiresAt<=now)){
-    await Promise.all([storage.put('cancelled',{token,expiresAt:now+5*60*1000}),storage.setAlarm(now+JOB_TTL)]);
    }
-   return json({code:'JOB_NOT_FOUND'},404);
-  }
-  if(action==='/status'){
-   if(JOB_ACTIVE.has(j.status)&&!this.running&&(await storage.getAlarm())===null)await storage.setAlarm(Math.max(now+1,j.retryAt||now+1));
-   return json(jobPublic(j));
-  }
-  if(action==='/retry'){
-   if(j.status!=='failed'||!j.base||(j.manualRetries||0)>=1)return json({code:'JOB_RETRY_UNAVAILABLE'},409);
-   const next={...j,status:'queued',code:'',retryAt:now+1,retries:0,attempt:0,waits:0,manualRetries:(j.manualRetries||0)+1,requestId:''};
-   await Promise.all([storage.put('job',next),storage.setAlarm(next.retryAt)]);
-   return json(jobPublic(next),202);
-  }
-  if(action==='/cancel'||action==='/ack'){
-   if(action==='/ack'&&j.status!=='done')return json({code:'JOB_NOT_READY'},409);
-   await Promise.all([storage.delete('job'),storage.put('cancelled',{token,expiresAt:now+5*60*1000}),storage.setAlarm(now+JOB_TTL)]);
-   this.controller?.abort();
-   return json({status:action==='/ack'?'acknowledged':'cancelled'});
-  }
-  return json({code:'NOT_FOUND'},404);
+   if(!matches){
+    if(action==='/cancel'&&!live){
+     await tx.put('cancelled',{token,expiresAt:now+5*60*1000});
+     // Preserve daily start accounting while retaining a cancellation barrier.
+     await tx.setAlarm(now+JOB_TTL);
+    }
+    return {status:404,data:{code:'JOB_NOT_FOUND'}};
+   }
+   if(action==='/status'){await ensureAlarm(current);return {status:200,data:jobPublic(current)}}
+   if(action==='/retry'){
+    if(current.status!=='failed'||!current.base||(current.manualRetries||0)>=1)return {status:409,data:{code:'JOB_RETRY_UNAVAILABLE'}};
+    const next={...current,status:'queued',code:'',retryAt:now+1,retries:0,attempt:0,waits:0,manualRetries:(current.manualRetries||0)+1,requestId:''};
+    await tx.put('job',next);await tx.setAlarm(next.retryAt);
+    return {status:202,data:jobPublic(next)};
+   }
+   if(action==='/cancel'||action==='/ack'){
+    if(action==='/ack'&&current.status!=='done')return {status:409,data:{code:'JOB_NOT_READY'}};
+    await tx.delete('job');await tx.put('cancelled',{token,expiresAt:now+5*60*1000});await tx.setAlarm(now+JOB_TTL);
+    return {status:200,data:{status:action==='ack'?'acknowledged':'cancelled'},abort:true};
+   }
+   return {status:404,data:{code:'NOT_FOUND'}};
+  });
+  if(reply.abort&&this.controllerToken===token)this.controller?.abort();
+  return json(reply.data,reply.status);
  }
  async alarm(){
   if(this.running)return;
@@ -489,10 +485,20 @@ export class MenuJob {
   const storage=this.ctx.storage;
   let j;
   const schedule=async at=>storage.setAlarm(Math.max(Date.now()+1,at));
-  const persist=async(next,at)=>{
-   const current=await storage.get('job');if(!current||!sameSecret(current.token,next.token))return false;
-   await Promise.all([storage.put('job',next),schedule(Math.min(at,next.expiresAt))]);return true;
-  };
+  const persist=async(next,at)=>storage.transaction(async tx=>{
+   const current=await tx.get('job');if(!current||current.expiresAt<=Date.now()||!sameSecret(current.token,next.token))return false;
+   await tx.put('job',next);await tx.setAlarm(Math.max(Date.now()+1,Math.min(at,next.expiresAt)));return true;
+  });
+  const cleanExpired=async()=>storage.transaction(async tx=>{
+   const current=await tx.get('job'),now=Date.now();
+   if(current&&current.expiresAt>now)return;
+   await tx.delete('job');
+   const tombstone=await tx.get('cancelled'),starts=await tx.get('starts'),day=new Date(now).toISOString().slice(0,10);
+   let until=0;
+   if(tombstone?.expiresAt>now)until=tombstone.expiresAt;else await tx.delete('cancelled');
+   if(starts?.day===day){const tomorrow=new Date(now);tomorrow.setUTCHours(24,0,0,0);until=Math.max(until,tomorrow.getTime()+1000)}else await tx.delete('starts');
+   if(until>now)await tx.setAlarm(until);else await tx.deleteAlarm();
+  });
   const finish=async(code)=>{
    const recoverable=!['NO_INGREDIENTS','INVALID_PROFILE'].includes(code)&&(j.manualRetries||0)<1;
    const next={...j,status:'failed',code,retryAt:0,...(recoverable?{}:{base:null,accepted:null}),requestId:''};
@@ -500,7 +506,7 @@ export class MenuJob {
   };
   try{
    j=await storage.get('job');
-   if(!j||j.expiresAt<=Date.now()){await Promise.all([storage.deleteAll(),storage.deleteAlarm()]);return}
+   if(!j||j.expiresAt<=Date.now()){await cleanExpired();return}
    if(!JOB_ACTIVE.has(j.status)){await schedule(j.expiresAt);return}
    if(j.retryAt>Date.now()){await schedule(Math.min(j.retryAt,j.expiresAt));return}
    // A previous alarm may have been interrupted after the provider was called.
@@ -508,12 +514,13 @@ export class MenuJob {
    if(j.status==='running'){j.retries++;j.attempt++;j.requestId='';if(j.retries>JOB_MAX_RETRIES){await finish('JOB_INTERRUPTED');return}}
    const requestId='job_'+crypto.randomUUID().replace(/-/g,'');
    const part=jobPart(j.base,j.accepted,j.next,requestId,j.correction||'');
-   if(j.expiresAt-Date.now()<1000){await Promise.all([storage.deleteAll(),storage.deleteAlarm()]);return}
+   if(j.expiresAt-Date.now()<1000){await schedule(j.expiresAt);return}
    part.payload.timeoutMs=Math.min(part.payload.timeoutMs,j.expiresAt-Date.now());
    if(!Object.keys(part.payload.catalog).length||!validInput(part.payload)){await finish('NO_INGREDIENTS');return}
    j={...j,status:'running',requestId,retryAt:Date.now()+120000};
    if(!await persist(j,j.retryAt))return;
-   this.controller=new AbortController();
+   this.controller=new AbortController();this.controllerToken=j.token;
+   const live=await storage.get('job');if(!live||!sameSecret(live.token,j.token))return;
    const response=await runMenu(part.payload,this.env,j.owner,j.diagnostic===true,this.controller.signal);
    const result=await response.json();
    if(!response.ok){
@@ -539,7 +546,12 @@ export class MenuJob {
    const correction=code==='DIVERSITY'?'Добавь блюдо с мясом или рыбой.':code==='BUDGET'?'Уменьши стоимость новых покупок.':code==='PORTION'?'Сделай разумный вес порции.':'Проверь комплектность, граммовки и ограничения.';
    const retryAt=Date.now()+1000;
    await persist({...j,status:'queued',code,correction,retryAt,requestId:''},retryAt);
-  }finally{this.controller=null;this.running=false}
+  }finally{
+   this.controller=null;this.controllerToken=null;this.running=false;
+   // An alarm for a replacement job may have fired while this handler was
+   // awaiting an older provider request. Re-arm only if it is still missing.
+   await storage.transaction(async tx=>{const current=await tx.get('job'),now=Date.now();if(current&&current.expiresAt>now&&JOB_ACTIVE.has(current.status)&&(await tx.getAlarm())===null)await tx.setAlarm(Math.max(now+1,Math.min(current.expiresAt,current.retryAt||now+1)))});
+  }
  }
 }
 
@@ -554,7 +566,7 @@ export default {
   }
   const session=sessionConfig(env);
   const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v12',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v14',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
