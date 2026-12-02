@@ -32,7 +32,7 @@ The existing production and diagnostic daily limits are unchanged. Diagnostic jo
 
 ### Required migration before v9 production deployment
 
-The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.44.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then manually run the smoke workflow with `deploy: true` and, after success, manually dispatch the full weekly workflow with `paid_acceptance: true`. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
+The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.170.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then manually run the smoke workflow with `deploy: true` and, after success, manually dispatch the full weekly workflow with `paid_acceptance: true`. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
 
 Reference: https://developers.cloudflare.com/workers/versions-and-deployments/deployment-management/#durable-object-migrations
 
@@ -81,3 +81,47 @@ Production smoke now requires a successful Offline PR checks workflow for the ex
 ## v15: Haiku 5.5 provider switch
 
 The production candidate requests `claude-haiku-5-5` through the existing AnyModel endpoint, with `thinking: {type: 'disabled'}` and bounded JSON output. DeepSeek-specific `reasoning_effort: 'none'` is omitted. Recipe, diet, quota and budget validation are unchanged. The smoke and weekly acceptance workflows require the v15 release and the new requested model; the smoke still rejects observed reasoning. No successful live Haiku request or deployment is assumed until the diagnostic report confirms it.
+
+## v16: cooking step contamination checks
+
+Structured steps track contamination introduced by uncooked animal ingredients or flour during mixing, blending, or combined cutting. A contaminated ingredient must undergo a later heat step before serving or completion; washing raw animal ingredients is rejected. This covers the curated raw meat and fish IDs. The deterministic replacement for rejected steps remains enabled and no longer suggests frying flour in water. These are structural checks on represented ingredients/actions, not validation of physical food handling, temperature, cooking time or nutritional adequacy. Guidance: https://www.cdc.gov/food-safety/prevention/index.html and https://www.foodsafety.gov/keep-food-safe/4-steps-to-food-safety. Full paid weekly acceptance and release are separate from these regression checks.
+
+### Purchase check integrity
+
+Checked shopping items now retain the quantity and unit that the user marked as bought. A larger purchase requirement or changed unit clears that check; a smaller requirement preserves it. Existing ID-only checkmarks are migrated once using the current basket because the original purchased quantity is unavailable. New menus still reset all purchase checks. The browser test changes a manually entered package size to 5000 g and verifies the reset survives reload. Menus with unpriced items now warn that budget compliance has not been established, even before opening the shopping tab. This remains a reference/manual price calculation, not a confirmed checkout total.
+
+### Durable job recovery
+
+Read-only status polling retries network errors, malformed replies, and temporary HTTP failures at most twice (1s and 2s backoff). It never automatically repeats a paid job start or retry as part of this recovery loop. An explicit not-found response on an unconfirmed start still uses the existing idempotent start protocol. Profile/catalog or backend mismatch no longer implicitly cancels a saved server job; the user must restore the original parameters or explicitly cancel. Browser history navigation detaches an active durable job from local polling rather than cancelling it, although changing weekly questionnaire parameters may still prevent resuming until restored. The client does not guarantee resumption after an IP change or expiry of the 48-hour token. Offline tests mock status responses; live provider acceptance is separate.
+
+### Quota concurrency and midnight rollover
+
+The UTC reset clears only the daily spending counter, retaining unexpired active leases, request IDs and rolling IP limits across midnight. A stale alarm handler cannot reschedule a different replacement job through its early scheduling path. Offline stress tests use serialized in-memory transactions with 100 concurrent reservations; these do not measure Cloudflare platform throughput or live provider capacity.
+
+### API input and polling security
+
+Job status requests (including unknown recovery tokens) now use an independent quota of 60 per IP and 600 globally per minute. Cancellation and acknowledgement remain available even if polling is throttled. Session verification requires application/json and rejects oversized and malformed UTF-8 bodies before calling Turnstile. These auxiliary limits do not consume the AI quota. GitHub Pages shares an origin across repositories under the account, so localStorage is not isolated from other same-origin applications; a dedicated origin is recommended before broader deployment. No credentials were changed.
+
+External product suggestions are now requested only by an explicit search button. Typing in the local product search does not automatically transmit the text to Open Food Facts. The search interface describes the disclosure before the user chooses the external lookup.
+
+### v16 release evidence
+
+Offline checks include Chromium and WebKit, structured recipe and portion validation, purchase checks, storage recovery and ambiguous network mutation recovery. The paid weekly workflow now requires a successful deployment smoke report with the same SHA-256 fingerprint of worker.mjs, wrangler.toml, index.html and server.mjs. Diagnostic report commits do not invalidate that fingerprint; any modification to those release files requires a new smoke test. This ties repository evidence to release inputs, not a cryptographic attestation of the live deployed Worker. The smoke deployment also checks the existing MENU_QUOTA binding. Production deployment, live weekly acceptance and real-device checks remain separate release gates.
+
+### Read-only infrastructure preflight
+
+The Infrastructure preflight workflow runs on audit-branch pushes (or manual dispatch), with no credentials, deployment, paid AI calls, or writes to production. It probes the public Worker version, static Railway version and Pages HTML, reports CORS and declared capabilities, and compares the deployed Worker version with the candidate. A successful probe is not a staging or paid acceptance test. A version mismatch is reported as an expected pre-release condition; missing or unreachable services are reported separately. Use the job summary and sanitized JSON artifact to assess the next release gate. Production binding verification remains a separate authorized operation.
+
+### Local staging runtime (no deployment)
+
+The `Local staging runtime` workflow runs the unchanged Worker in Miniflare/workerd using actual local SQLite Durable Object storage and automatic alarms. All outbound Worker requests are intercepted; only a synthetic Haiku response is returned, with no external provider calls or real credentials. It verifies seven days and 21 meal slots, exact provider-call count, duplicate start, authorization, foreign-token rejection and acknowledgement cleanup. Locally run `npm install --no-save --package-lock=false wrangler@4.170.0` and `node scripts/staging-runtime.mjs`. This is a local runtime integration gate, not a deployed Cloudflare staging Worker, live model acceptance or proof of production migrations.
+
+### Browser-to-runtime E2E
+
+The staging workflow also runs Chromium in a mobile viewport against the unmodified frontend and Worker using a test-only request router. The browser exercises weekly setup, a signed session (synthetic Turnstile), a lost start response, page reload and resume, 21 meal slots, acknowledgement cleanup and persisted shopping checks. All browser requests are intercepted and Worker egress is limited to synthetic verification/provider responses. This does not exercise a live Turnstile widget, paid AI or a deployed Worker.
+
+### CI dependency audit
+
+The `CI dependency audit` workflow resolves the pinned Wrangler and Playwright test/deployment tooling in a temporary directory, with lifecycle scripts disabled. It saves the generated lockfile and npm audit JSON as short-lived artifacts, reports vulnerability counts, affected packages and proposed fix versions, and fails on high or critical findings (or audit failure). The app itself remains dependency-free. The report represents the audit resolution at that run, not an attestation of every other runner's installed transitive dependencies. Review findings before changing pinned tools; never run `npm audit fix --force` automatically.
+
+The dependency audit on the former Wrangler 4.44.0 resolution reported six high-severity affected packages (Wrangler, Miniflare, sharp, undici, ws and zod). All Wrangler commands now pin npm's proposed 4.170.0 fix; the updated audit and local runtime/browser checks must pass before this change is accepted. No automatic force-fix or live deployment was run.
