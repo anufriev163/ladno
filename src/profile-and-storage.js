@@ -4,7 +4,8 @@ if(!s.quizV2){s.step=0;s.view='quiz';s.quizV2=true}
 s.storeChoices=Array.isArray(s.storeChoices)?s.storeChoices.filter(x=>stores.includes(x)):(stores.includes(s.store)?[s.store]:[]);
 s.store=s.storeChoices[0]||'';
 for(const k of ['meals','days','equipment','allergies','dislikes','pantry','plan','checked'])if(!Array.isArray(s[k]))s[k]=structuredClone(defaults[k]);
-s.days=[...new Set(s.days.filter(n=>Number.isInteger(n)&&n>=0&&n<=6))];s.meals=[...new Set(s.meals.filter(m=>['Завтрак','Обед','Ужин','Перекусы'].includes(m)))];s.adults=Math.max(0,Math.min(20,Math.floor(Number(s.adults)||0)));s.children=Math.max(0,Math.min(20,Math.floor(Number(s.children)||0)));s.budget=Math.max(0,Math.min(20000,Math.round(Number.isFinite(Number(s.budget))?Number(s.budget):4500)));s.step=Math.max(0,Math.min(14,Math.floor(Number(s.step)||0)));if(s.view==='extras'&&!['quiz','shopping','plan','settings'].includes(s.extrasReturn))s.extrasReturn=s.plan.length?'shopping':'quiz';if(s.view==='recipe')s.view='plan';
+s.days=[...new Set(s.days.filter(n=>Number.isInteger(n)&&n>=0&&n<=6))];s.meals=[...new Set(s.meals.filter(m=>['Завтрак','Обед','Ужин','Перекусы'].includes(m)))];s.adults=Math.max(0,Math.min(20,Math.floor(Number(s.adults)||0)));s.children=Math.max(0,Math.min(20,Math.floor(Number(s.children)||0)));s.budget=Math.max(0,Math.min(20000,Math.round(Number.isFinite(Number(s.budget))?Number(s.budget):4500)));s.step=Math.max(0,Math.min(14,Math.floor(Number(s.step)||0)));if(s.view==='extras'&&!['quiz','shopping','plan','settings'].includes(s.extrasReturn))s.extrasReturn=s.plan.length?'shopping':'quiz';// Recipe routes are restored and validated after the recipe catalog has loaded.
+
 s.likes=Array.isArray(s.likes)?s.likes:[];
 s.customDislikes=Array.isArray(s.customDislikes)?s.customDislikes:[];
 s.customLikes=Array.isArray(s.customLikes)?s.customLikes:[];
