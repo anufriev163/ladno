@@ -46,6 +46,14 @@ jobs:
             }catch{config.workerVerified=false}
           }
           console.log(JSON.stringify({configuration:config}));
+          try {
+            const {readFile}=await import('node:fs/promises');
+            const {createHash}=await import('node:crypto');
+            const hash=b=>createHash('sha256').update(b).digest('hex');
+            const r=await fetch('https://anufriev163.github.io/ladno/?release=9db3daa1',{headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(15000),redirect:'error'});
+            const html=Buffer.from(await r.arrayBuffer());
+            console.log(JSON.stringify({pages:{status:r.status,exactBuild:hash(html)===hash(await readFile('index.html')),newPalette:html.includes('--accent-fill:#8bbd45'),singleDay:html.includes('week-grid single-day'),compactShopping:html.includes('<small>Стоимость</small>')}}));
+          } catch {console.log(JSON.stringify({pages:{unreachable:true}}))}
           NODE
 
   browser:
