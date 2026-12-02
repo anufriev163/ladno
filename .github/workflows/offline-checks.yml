@@ -1,0 +1,80 @@
+name: Offline PR checks
+on:
+  pull_request:
+  push:
+    branches: [main, 'audit/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.mjs
+      - run: node --check server.mjs
+      - run: npm test
+      - name: Check public version endpoints and deployment configuration
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          MENU_TEST_KEY: ${{ secrets.MENU_TEST_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          const read = async url => {
+            try {
+              const r=await fetch(url,{headers:{Origin:'https://anufriev163.github.io'},signal:AbortSignal.timeout(12000),redirect:'error'});
+              const d=await r.json();
+              return {status:r.status,version:typeof d.version==='string'&&/^[a-z0-9.-]{1,48}$/i.test(d.version)?d.version:null,ready:d.ready===true,structured:d.capabilities?.includes('structured-recipe-steps')===true,generation:d.capabilities?.includes('generate-recipes')===true,durable:d.capabilities?.includes('durable-weekly-jobs')===true,cors:r.headers.get('access-control-allow-origin')==='https://anufriev163.github.io'};
+            } catch {return {unreachable:true}}
+          };
+          const cloud=await read('https://ladno.anufrievdenis1996-4f6.workers.dev/version');
+          const railway=await read('https://ladno-production.up.railway.app/version');
+          console.log(JSON.stringify({cloud,railway}));
+          const token=process.env.CLOUDFLARE_API_TOKEN,account=process.env.CLOUDFLARE_ACCOUNT_ID;
+          const config={apiToken:!!token,accountId:/^[a-f0-9]{32}$/i.test(account||''),diagnosticKey:!!process.env.MENU_TEST_KEY};
+          if(config.apiToken&&config.accountId){
+            try{
+              const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/ladno/settings',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(12000)});
+              const d=await r.json();
+              const names=new Set((d.result?.bindings||[]).map(b=>b.name));
+              config.workerVerified=r.ok&&d.success===true;
+              config.missingBindings=['ANYMODEL_API_KEY','TURNSTILE_SITE_KEY','TURNSTILE_SECRET','SESSION_SIGNING_KEY','MENU_TEST_KEY','MENU_QUOTA','MENU_JOB'].filter(n=>!names.has(n));
+            }catch{config.workerVerified=false}
+          }
+          console.log(JSON.stringify({configuration:config}));
+          NODE
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+        include:
+          - browser: chromium
+            filter: Chromium
+          - browser: webkit
+            filter: WebKit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run check:build
+      # 1.56.1 WebKit crashes after pushState/reload (microsoft/playwright#43949).
+      # 1.57.0 includes the upstream navigation fix; retain real reload coverage.
+      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node scripts/browser-smoke.mjs "${{ matrix.filter }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-preview-${{ matrix.browser }}
+          path: artifacts/ui/
+          if-no-files-found: ignore
+          retention-days: 7

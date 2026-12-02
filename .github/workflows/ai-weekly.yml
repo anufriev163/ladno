@@ -1,10 +1,12 @@
 name: Full weekly AI acceptance
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ['AI connectivity smoke test']
-    branches: [main]
-    types: [completed]
+    inputs:
+      paid_acceptance:
+        description: 'Run paid synthetic weekly generation against production'
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -12,22 +14,26 @@ concurrency:
   cancel-in-progress: false
 jobs:
   acceptance:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.ref == 'refs/heads/main' && inputs.paid_acceptance == true
     runs-on: ubuntu-latest
     timeout-minutes: 13
     steps:
       - uses: actions/checkout@v4
-      - name: Test actual compact daily full-week generation
+      - name: Test actual durable weekly job
         shell: bash
+        env:
+          MENU_TEST_KEY: ${{ secrets.MENU_TEST_KEY }}
         run: |
           mkdir -p diagnostics
           node --input-type=module <<'NODE'
           import {readFile,writeFile} from 'node:fs/promises';
+          import {randomBytes} from 'node:crypto';
           const base='https://ladno.anufrievdenis1996-4f6.workers.dev';
           const origin='https://anufriev163.github.io';
           const report={checkedAt:new Date().toISOString(),runId:process.env.GITHUB_RUN_ID,commit:process.env.GITHUB_SHA,fixture:{adults:1,days:7,mealsPerDay:3,budget:4500,diet:'Без мяса',allergies:['Молоко'],dislikes:[],equipment:['Плита']},result:'not_tested'};
           const safeCode=x=>typeof x==='string'&&/^[A-Z0-9_]{1,50}$/.test(x)?x:null;
           try{
+            if(!process.env.MENU_TEST_KEY)throw Error('DIAGNOSTIC_KEY_REQUIRED');
             const v=await fetch(base+'/version',{headers:{Origin:origin},redirect:'error',signal:AbortSignal.timeout(12000)});
             const server=await v.json();
             report.version={status:v.status,ready:server.ready===true,version:/^cloudflare-v[0-9]+$/.test(server.version)?server.version:null};
@@ -37,7 +43,9 @@ jobs:
             const source=await readFile('worker.mjs','utf8');
             const expected=source.match(/version:'(cloudflare-v[0-9]+)'/)?.[1];
             report.expectedVersion=expected||null;
-            if(!expected||server.version!==expected||!server.capabilities?.includes('structured-recipe-steps'))throw Error('DEPLOYMENT_REQUIRED');
+            const smoke=JSON.parse(await readFile('diagnostics/ai-smoke-result.json','utf8'));
+            if(smoke.result!=='passed'||smoke.deployment!=='deployed'||smoke.version?.version!==expected||smoke.expectedVersion!==expected)throw Error('SMOKE_REQUIRED');
+            if(!expected||server.version!==expected||(!server.capabilities?.includes('structured-recipe-steps')||!server.capabilities?.includes('durable-weekly-jobs')))throw Error('DEPLOYMENT_REQUIRED');
             const worker=new Function(source.slice(0,source.indexOf('const ORIGIN='))+'\nreturn {validInput,validateGenerated};')();
             const {adults,budget,diet,allergies,dislikes,equipment}=report.fixture;
             const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults,budget,days:[0,1,2,3,4,5,6],meals:['Завтрак','Обед','Ужин'],equipment,diet,allergies,dislikes,style:'Разнообразие'};
@@ -45,8 +53,8 @@ jobs:
             const client=new Function('document','localStorage','location','window','server',js+`
               const cap={mode:'generate',foodIds:new Set(server.foodIds),customProducts:server.capabilities.includes('custom-products'),zeroBudget:server.capabilities.includes('zero-budget'),weeklyPackageBudget:true,recipeSteps:true};
               const forbidden=new Set(['chicken','turkey','pork','milk','curd','yogurt','cheese','kefir']);
-              return {payload:buildAIRequest('',100000,cap),async run(transport){
-                const d=await generateWeeklyParts(cap,null,transport);recipes.splice(baseCount);recipes.push(...d.fresh);s.plan=d.plan;
+              return {payload:buildAIRequest('',100000,cap),verify(raw){
+                const d=decodeAI(raw,buildAIRequest('',100000,cap).catalog);recipes.splice(baseCount);recipes.push(...d.fresh);s.plan=d.plan;
                 const restrictionsVerified=d.fresh.every(r=>r.verifiedSteps&&Object.keys(r.ingredients).every(id=>!forbidden.has(id)));
                 return {slots:s.plan.length,uniqueRecipes:new Set(s.plan.map(x=>x.id)).size,cost:Math.round(total()*100)/100,missingPrices:missingPrices(),items:basket().length,planValid:!auditPlan(s.plan),restrictionsVerified};
               }};
@@ -54,29 +62,44 @@ jobs:
             const payload=client.payload;
             report.request={valid:worker.validInput(payload),catalogSize:Object.keys(payload.catalog).length,slots:payload.profile.days.length*payload.profile.meals.length,personalDataIncluded:payload.profile.personal!==null};
             if(!report.request.valid||report.request.personalDataIncluded||report.request.slots!==21||payload.profile.diet!==diet||!payload.profile.allergies.includes(allergies[0])||dislikes.some(id=>Object.hasOwn(payload.catalog,id)))throw Error('INVALID_REQUEST_FIXTURE');
-            report.parts=[];const start=Date.now();
-            const transport=async(correction,timeout,signal,cap,part)=>{
-              if(!worker.validInput(part)||part.profile.personal!==null)throw Error('INVALID_PART_REQUEST');
-              const at=Date.now();const entry={days:part.profile.days,catalogSize:Object.keys(part.catalog).length,requestBytes:Buffer.byteLength(JSON.stringify(part),'utf8')};report.parts.push(entry);
-              const response=await fetch(base+'/api/menu',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(part),redirect:'error',signal:AbortSignal.timeout(timeout+5000)});
-              let data=null;try{data=await response.json()}catch{}
-              Object.assign(entry,{status:response.status,cors:response.headers.get('access-control-allow-origin')===origin,ms:Date.now()-at,code:safeCode(data?.code),reason:safeCode(data?.reason)});
-              if(!response.ok||!entry.cors){
-                entry.ingredient=typeof data?.ingredient==='string'&&/^[a-z][a-z0-9_]{0,30}$/.test(data.ingredient)?data.ingredient:null;
-                entry.max=Number.isSafeInteger(data?.max)?data.max:null;
-                throw Object.assign(Error(entry.code||'PART_HTTP_ERROR'),{status:response.status,reason:entry.reason,ingredient:entry.ingredient,max:entry.max});
-              }
-              const generation=data?.generation;
-              entry.reasoningDisabled=generation?.model==='ds/deepseek-v4-flash'&&generation.reasoning==='disabled'&&!(generation.reasoningTokens>0);
-              if(!entry.reasoningDisabled)throw Error('MODEL_MODE_UNVERIFIED');
-              let raw;try{raw=JSON.parse(data?.content)}catch{throw Error('MODEL_JSON')}
-              entry.serverValidation=!!worker.validateGenerated(raw,part);
-              if(!entry.serverValidation)throw Error('SERVER_VALIDATION_FAILED');
-              return raw;
+            const token=randomBytes(32).toString('hex'),start=Date.now();
+            report.job={states:[],duplicateStartVerified:false,cleanup:false};
+            const headers={Origin:origin,'Content-Type':'application/json','X-Menu-Test-Key':process.env.MENU_TEST_KEY};
+            const call=async(action,body={})=>{
+              const response=await fetch(base+'/api/jobs/'+action,{method:'POST',headers,body:JSON.stringify({token,...body}),redirect:'error',signal:AbortSignal.timeout(20000)});
+              let data;try{data=await response.json()}catch{throw Error('JOB_RESPONSE')}
+              if(!response.ok||response.headers.get('access-control-allow-origin')!==origin)throw Error(safeCode(data?.code)||'JOB_HTTP');
+              return {status:response.status,data};
             };
-            try{report.client=await client.run(transport)}finally{report.durationMs=Date.now()-start}
-            const verifiedDays=new Set(report.parts.filter(p=>p.serverValidation).flatMap(p=>p.days));
-            report.result=verifiedDays.size===7&&report.parts.every(p=>p.days.length===1)&&report.client.slots===21&&report.client.planValid&&report.client.restrictionsVerified&&report.client.items>0&&report.client.missingPrices===0&&report.client.cost<=seed.budget?'passed':'incomplete_week';
+            let acknowledged=false;
+            try{
+              const created=await call('start',{payload});
+              if(created.status!==202)throw Error('JOB_START');
+              const duplicate=await call('start',{payload});
+              report.job.duplicateStartVerified=duplicate.status===200;
+              if(!report.job.duplicateStartVerified)throw Error('DUPLICATE_JOB');
+              let previous='',previousDone=0;
+              for(;;){
+                const {data:state}=await call('status');
+                if(!Number.isInteger(state.done)||state.done<previousDone||state.done>7||state.total!==7)throw Error('JOB_PROGRESS');
+                previousDone=state.done;
+                const marker=state.status+':'+state.done+':'+(safeCode(state.code)||'');
+                if(marker!==previous){report.job.states.push({status:state.status,done:state.done,code:safeCode(state.code),ms:Date.now()-start});previous=marker}
+                if(state.status==='done'){
+                  report.job.serverValidation=!!worker.validateGenerated(state.result,payload);
+                  if(!report.job.serverValidation)throw Error('SERVER_VALIDATION_FAILED');
+                  report.client=client.verify(state.result);
+                  report.result=state.done===7&&report.client.slots===21&&report.client.planValid&&report.client.restrictionsVerified&&report.client.items>0&&report.client.missingPrices===0&&report.client.cost<=seed.budget?'passed':'incomplete_week';
+                  await call('ack');acknowledged=true;report.job.cleanup=true;break;
+                }
+                if(state.status==='failed'||state.code==='DAILY_LIMIT')throw Error(safeCode(state.code)||'JOB_FAILED');
+                if(!['queued','running','waiting'].includes(state.status)||Date.now()-start>9*60*1000)throw Error('JOB_TIMEOUT');
+                await new Promise(resolve=>setTimeout(resolve,3000));
+              }
+            }finally{
+              report.durationMs=Date.now()-start;
+              if(!acknowledged){try{await call('cancel');report.job.cleanup=true}catch{report.job.cleanup=false}}
+            }
           }catch(e){report.result=e.message==='DEPLOYMENT_REQUIRED'?'deployment_required':e.name==='TimeoutError'||e.name==='AbortError'?'timeout':'acceptance_error';report.error=safeCode(e.message)||safeCode(e.cause?.code)||'UNKNOWN';}
           await writeFile('diagnostics/ai-weekly-result.json',JSON.stringify(report,null,2)+'\n');
           console.log(JSON.stringify(report,null,2));

@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "build": "node scripts/build-frontend.mjs",
+    "check:build": "node scripts/build-frontend.mjs --check",
+    "test": "npm run check:build && node --test"
   },
   "engines": {
     "node": ">=22"

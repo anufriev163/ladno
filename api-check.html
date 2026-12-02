@@ -12,7 +12,7 @@ async function get(path,opts={},ms=12000){
 async function connection(){
  try{const r=await get('/version');log('Соединение: HTTP '+r.status);version=r.data;ready=r.ok&&version?.ready===true&&version.capabilities?.includes('generate-recipes')&&Array.isArray(version.foodIds);
  if(!ready){log('Сервер не готов к генерации.');return}
- log('Версия: '+String(version.version||'не указана').slice(0,100));log('API: '+version.api);log('Генерация: доступна по заявлению сервера');if(!version.capabilities.includes('diagnostics'))log('Внимание: сервер ещё не обновлён до версии с подробными ошибками.');button.disabled=false;
+ log('Версия: '+String(version.version||'не указана').slice(0,100));log('API: '+version.api);log('Генерация: доступна по заявлению сервера');if(!version.capabilities.includes('diagnostics'))log('Внимание: сервер ещё не обновлён до версии с подробными ошибками.');if(version.turnstileSiteKey){log('Генерация защищена проверкой безопасности. Проверьте её в основном приложении.');button.hidden=true;}else button.disabled=false;
  }catch(e){log('Не удалось получить /version. Возможная причина: сеть, DNS или CORS. '+(e.name==='AbortError'?'Истекло время ожидания.':''))}
 }
 function fixture(){

@@ -7,6 +7,9 @@ keep_vars = true
 
 [vars]
 DAILY_AI_LIMIT = "50"
+DAILY_TEST_AI_LIMIT = "12"
+MAX_ACTIVE_AI = "4"
+REQUIRE_TURNSTILE = "true"
 
 [[durable_objects.bindings]]
 name = "MENU_QUOTA"
@@ -15,3 +18,11 @@ class_name = "MenuQuota"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MenuQuota"]
+
+[[durable_objects.bindings]]
+name = "MENU_JOB"
+class_name = "MenuJob"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["MenuJob"]

@@ -1,0 +1,109 @@
+// Real browser smoke test; all network except the local static app is blocked.
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import {chromium,webkit} from 'playwright';
+import {createServer} from '../server.mjs';
+
+const server=createServer();
+await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+const base='http://127.0.0.1:'+server.address().port;
+const seed={"quizV2":true,"profileFlowV1":true,"profileComplete":true,"recipeV4":true,"recipeV5":true,"wishesV1":true,"wishesV2":true,"weekFlowV2":true,"view":"plan","source":"local","store":"Пятёрочка","storeChoices":["Пятёрочка"],"adults":1,"children":0,"budget":4500,"days":[0,1,2,3,4,5,6],"meals":["Завтрак","Обед","Ужин"],"equipment":["Плита"],"diet":"Без ограничений","allergies":[],"dislikes":[],"style":"Разнообразие","plan":[{"day":0,"meal":"Завтрак","id":0},{"day":0,"meal":"Обед","id":47},{"day":0,"meal":"Ужин","id":63},{"day":1,"meal":"Завтрак","id":58},{"day":1,"meal":"Обед","id":12},{"day":1,"meal":"Ужин","id":17},{"day":2,"meal":"Завтрак","id":3},{"day":2,"meal":"Обед","id":15},{"day":2,"meal":"Ужин","id":16},{"day":3,"meal":"Завтрак","id":57},{"day":3,"meal":"Обед","id":64},{"day":3,"meal":"Ужин","id":41},{"day":4,"meal":"Завтрак","id":6},{"day":4,"meal":"Обед","id":26},{"day":4,"meal":"Ужин","id":62},{"day":5,"meal":"Завтрак","id":59},{"day":5,"meal":"Обед","id":52},{"day":5,"meal":"Ужин","id":20},{"day":6,"meal":"Завтрак","id":4},{"day":6,"meal":"Обед","id":40},{"day":6,"meal":"Ужин","id":22}],"checked":[]};
+const cases=[
+ {name:'Chromium desktop',engine:chromium,viewport:{width:1440,height:900}},
+ {name:'Chromium mobile viewport',engine:chromium,viewport:{width:390,height:844},mobile:true},
+ {name:'WebKit mobile viewport',engine:webkit,viewport:{width:390,height:844},mobile:true}
+];
+const wanted=process.argv[2]||'';
+let count=0;
+try{
+ for(const item of cases){
+  if(wanted&&!item.name.startsWith(wanted))continue;
+  const browser=await item.engine.launch({headless:true});
+  try{
+   const context=await browser.newContext({viewport:item.viewport,isMobile:!!item.mobile,hasTouch:!!item.mobile,deviceScaleFactor:item.mobile?2:1,locale:'ru-RU'});
+   // Do not intercept same-origin navigations; WebKit's reload path is exercised normally.
+   await context.route(url=>url.origin!==base,route=>route.abort());
+   const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));page.on('crash',()=>console.error('BROWSER CRASH: '+item.name));
+   await page.addInitScript(s=>{if(!localStorage.getItem('ladno-v1'))localStorage.setItem('ladno-v1',JSON.stringify(s))},seed);
+   const heading=async name=>{await page.getByRole('heading',{name,exact:true}).waitFor();};
+   const width=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'horizontal overflow');
+   await page.goto(base+'/');
+   await heading('Меню на неделю');await width();
+   assert.equal(await page.locator('.meal-open').count(),3);
+   assert.equal(await page.locator('.plan-page .day-section').count(),1);
+   assert.equal(await page.locator('.plan-page .day-meals').count(),1);
+   assert.equal(await page.locator('.week-day:not(:disabled)').count(),7);
+   await heading('Понедельник');
+   assert.match(await page.locator('.daily-nutrition-heading').innerText(),/1[\s\u00a0]900 ккал/);
+   await page.getByRole('button',{name:'Вторник',exact:true}).click();await heading('Вторник');
+   assert.equal(await page.locator('.meal-open').count(),3);
+   assert.equal(await page.getByRole('button',{name:'Вторник',exact:true}).getAttribute('aria-pressed'),'true');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Вторник');
+   await page.getByRole('button',{name:'Понедельник',exact:true}).click();await heading('Понедельник');
+   const disclosure=page.locator('.plan-insights summary').first();
+   assert.equal(await disclosure.evaluate(el=>getComputedStyle(el).listStyleType),'none');
+   await disclosure.focus();await disclosure.press('Enter');
+   assert.equal(await disclosure.evaluate(el=>el.parentElement.open),true);
+   await disclosure.press('Enter');assert.equal(await disclosure.evaluate(el=>el.parentElement.open),false);
+   const screenshots='artifacts/ui/'+item.name.toLowerCase().replaceAll(' ','-');
+   await mkdir(screenshots,{recursive:true});await page.screenshot({path:screenshots+'/menu.png',fullPage:true});
+   await page.locator('.meal-open').first().click();await heading('Овсянка с бананом');
+   await page.getByRole('heading',{name:'Ингредиенты',exact:true}).waitFor();
+   await page.getByRole('heading',{name:'Приготовление',exact:true}).waitFor();
+   assert.equal(await page.locator('.recipe-kicker span').count(),2);
+   assert.ok(await page.locator('.recipe-method .steps li').count()>0);
+   await width();await page.screenshot({path:screenshots+'/recipe.png',fullPage:true});
+   await page.locator('nav [data-val="shopping"]').click();await heading('Покупки');await width();
+   assert.equal(await page.locator('.shopping-subtitle').count(),0);
+   assert.match(await page.locator('.shopping-total .amount').innerText(),/^≈ /);
+   assert.equal(await page.locator('.shopping-summary .small-note').count(),0);
+   assert.equal(await page.locator('nav [data-val="shopping"]').getAttribute('aria-current'),'page');
+   assert.equal(await page.locator('nav [data-val="plan"]').isVisible(),true);
+   assert.equal(await page.locator('.shopping-budget-row').getAttribute('data-act'),'budget-edit');
+   await page.screenshot({path:screenshots+'/shopping.png',fullPage:true});
+   const progress=page.locator('.shopping-progress progress');assert.equal(await progress.getAttribute('value'),'0');
+   const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();assert.equal(await checkbox.isChecked(),true);
+   assert.equal(await progress.getAttribute('value'),'1');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');assert.equal(await checkbox.isChecked(),true);assert.equal(await progress.getAttribute('value'),'1');
+   await page.locator('.local-price-editor summary').click();
+   await page.locator('#local-price-city').fill('Самара');
+   await page.locator('[data-act="price-scope"]').click();
+   await page.locator('#local-price-id').selectOption('oats');
+   await page.locator('#local-price-value').fill('123.45');
+   await page.locator('#local-price-pack').fill('500');
+   await page.locator('[data-act="price-save"]').click();
+   await page.locator('.grocery').filter({has:page.locator('input[data-check="oats"]')}).getByText('своя цена').waitFor();
+   const savedPrice=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).localPriceBook);
+   assert.equal(savedPrice.city,'Самара');assert.equal(savedPrice.rows.oats.cents,12345);
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
+   assert.equal(await checkbox.isChecked(),true);
+   await page.locator('.grocery').filter({has:page.locator('input[data-check="oats"]')}).getByText('своя цена').waitFor();
+   await width();
+   await page.locator('nav [data-val="settings"]').click();await heading('настройки');
+   await page.locator('[data-act="budget-edit"]').click();await heading('бюджет на продукты');
+   await page.locator('#budget-amount').fill('3200');await page.locator('[data-act="budget-save"]').click();await heading('настройки');
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).budget),3200);
+   await page.locator('nav [data-val="plan"]').click();await heading('Меню на неделю');await width();
+   await page.locator('summary').filter({hasText:'разнообразие меню'}).click();
+   await page.getByText('21 из 21 приёмов пищи', {exact:false}).waitFor();
+   await page.locator('nav [data-val="settings"]').click();await heading('настройки');
+   const oldState=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+   const upload=page.locator('#backup-import');
+   const uploadBackup=profile=>upload.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schema:1,profile}))});
+   const invalidDialog=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'alert');assert.match(d.message(),/allergies/);await d.accept()});
+   await uploadBackup({...oldState,allergies:['unknown']});await invalidDialog;
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).budget),3200);
+   const validDialog=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');await d.accept()});
+   await uploadBackup({...oldState,budget:3100,allergies:['Молоко'],serverJob:{token:'not-a-real-token'}});await validDialog;
+   await heading('Меню');await width();
+   const restored=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+   assert.equal(restored.budget,3100);assert.deepEqual(restored.allergies,['Молоко']);
+   assert.deepEqual(restored.plan,[]);assert.deepEqual(restored.checked,[]);
+   assert.equal(restored.localPriceBook.rows.oats.cents,12345);
+   assert.equal(Object.hasOwn(restored,'serverJob'),false);
+   assert.deepEqual(errors,[],'uncaught browser errors');
+   await context.close();count++;console.log('PASS '+item.name);
+  }finally{await browser.close()}
+ }
+ assert.ok(count>0,'No matching browser cases');
+}finally{await new Promise(resolve=>server.close(resolve))}

@@ -2,8 +2,78 @@
 
 ## Deploy and verify
 
-The **AI connectivity smoke test** workflow deploys a version of the existing Cloudflare Worker `ladno` and generates one recipe. Set the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Use a Cloudflare account API token with `Individual Workers Editor` for `ladno`. The workflow keeps the existing Worker secrets and bindings and does not change routes or create a Worker.
+The manually dispatched **AI connectivity smoke test** workflow (explicit `deploy: true`) deploys a version of the existing Cloudflare Worker `ladno` and generates one recipe. Set the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Use a Cloudflare account API token with `Individual Workers Editor` for `ladno`. The workflow keeps the existing Worker secrets and bindings and does not change routes or create a Worker.
 
-**Full weekly AI acceptance** automatically runs after a successful smoke test and can also be started manually. It generates 21 dishes with a synthetic profile and checks cooking steps, dietary exclusions, serving quantities, and the total cost of whole packages. Both workflows record sanitized results under `diagnostics/`.
+**Full weekly AI acceptance** is manually dispatched with `paid_acceptance: true` after a successful smoke test for the deployed version. It generates 21 dishes with a synthetic profile and checks cooking steps, dietary exclusions, serving quantities, and the total cost of whole packages. Both workflows record sanitized results under `diagnostics/`.
 
-The Worker renders AI cooking instructions from validated actions and ingredient IDs. To check the allergy regression locally, run `node --test`. The browser retains validated days for 30 minutes and reuses them when the profile, catalog, and backend match.
+The Worker renders AI cooking instructions from validated actions and ingredient IDs. To check the allergy regression locally, run `node --test`. The browser retains validated days for 48 hours and reuses them when the profile, catalog, and backend match.
+
+## Production security and release gate (v8)
+
+Before deploying this branch to the production Worker, create a Cloudflare Turnstile widget for `anufriev163.github.io` and configure these Worker bindings (do not commit secret values):
+
+- `TURNSTILE_SITE_KEY`: public site key (plain variable or secret binding).
+- `TURNSTILE_SECRET`: server-side verification secret.
+- `SESSION_SIGNING_KEY`: independently generated random secret (at least 32 bytes).
+- `MENU_TEST_KEY`: separate random diagnostic secret, also stored as the repository Actions secret with the same name.
+- `ANYMODEL_API_KEY`: existing provider secret.
+
+The Worker fails closed when verification is required but configuration is incomplete. The deployment workflow checks binding names before activating a version. CI sends the diagnostic key only to the project API and uses a separate durable quota. The public browser never receives the diagnostic key. The public limit remains 50 AI requests/day, with a separate cap of 12 diagnostic requests/day and at most four concurrent requests in each namespace; review total provider spend before increasing limits.
+
+Unrecognized custom food names remain user wishes, not validated ingredients. Only the curated catalog is eligible for generation. The old Railway implementation is not selected by the frontend because it does not advertise structured recipe validation. Price estimates remain based on a snapshot/reference catalog, not live local inventory.
+
+Run `node --test` before deployment. Live production smoke and weekly acceptance must only run on main after the security bindings have been configured. No PR checks call the paid provider.
+
+## Durable weekly jobs (v9)
+
+A weekly job is generated one day at a time by the SQLite-backed `MenuJob` Durable Object. Alarms continue processing after the client disconnects. The client stores a random recovery capability; the server stores its digest and a pseudonymous IP identity, never the raw IP. A task may be recovered on the same browser and network for up to 48 hours; changing networks can make it inaccessible until returning to the original connection. The queue allows one active job per IP identity and five starts per UTC day. Completed or failed state is kept until acknowledged, cancelled, replaced, or expired. After a successful local save, the client acknowledges the job so the server can delete it. One explicit retry of a recoverable failed job is allowed without repeating completed days. Cancellation stops new requests; a provider request already sent may still be charged. An interruption during a paid provider request may require a bounded retry.
+
+The existing production and diagnostic daily limits are unchanged. Diagnostic jobs require `MENU_TEST_KEY` and use separate Durable Object and quota namespaces. The live weekly acceptance workflow starts a diagnostic job, verifies idempotent start, polls progress, revalidates the final 21 recipes on both server and client and acknowledges or cancels the job. It uses no real user profile.
+
+### Required migration before v9 production deployment
+
+The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.44.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then manually run the smoke workflow with `deploy: true` and, after success, manually dispatch the full weekly workflow with `paid_acceptance: true`. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
+
+Reference: https://developers.cloudflare.com/workers/versions-and-deployments/deployment-management/#durable-object-migrations
+
+## v10: authoritative portions and single AI backend
+
+- The Worker owns upper limits for all 38 standard ingredients and the curated expanded catalog. Browser-provided limits may narrow these bounds, never enlarge them. Direct single-day parts can retain remaining weekly limits for standard products; the separate daily/serving caps still apply. New durable jobs additionally enforce the period cap for the number of selected days.
+- Optional biometric data is rejected by the Worker, not forwarded. Package sizes and quantity limits must be integers.
+- Railway is static-only in this branch; its old menu, session and job API endpoints return HTTP 410. After the new protected Worker is verified, redeploy or disable the old Railway service and revoke its provider key if that credential is independently issued. Do not revoke a key used by the active Worker. Until the Railway redeploy, the old deployed endpoint is not fixed.
+- Catalog lookup (uncached) and Turnstile verification use separate auxiliary quotas, not the paid AI budget. The defaults are 12 and 6 requests per IP per minute, respectively, and global caps of 120 and 60.
+- Production Worker deployment is manual, main-only, and requires explicit `deploy: true`. Offline CI runs on main and audit branches. GitHub Pages/Railway may have their own automatic deployment settings; keep this draft separate until staging and acceptance are complete.
+
+The 50 production and 12 diagnostic daily AI limits remain unchanged. No production migration, deploy, paid test, or secret rotation was performed as part of this patch.
+
+## v11: reproducible frontend and menu variety
+
+Frontend editing now starts in `src/`: shell, stylesheet, catalog and recipes, profile/storage, shopping/preferences, menu engine, AI generation, views, and interaction. The seven JavaScript source sections still share one runtime scope; this is a low-risk source separation, not an ES-module conversion. Their concatenation and the template produce the single deployable `index.html` with no dependencies. Run `npm run build` after source edits, commit the output, and use `npm test` to check byte-for-byte reproducibility and regression tests. Do not edit the generated index directly.
+
+The durable job and browser day-by-day compatibility path now send up to six recent canonical ingredient combinations (bounded to 190 characters) to guide variety. Repeat combinations are reported as an informational metric in the menu; they are not hard failures, because limited budgets and exclusions may make repetitions reasonable. The Worker rejects oil-only recipes. These changes do not certify nutritional adequacy or prove improved live model quality; real provider acceptance remains required.
+
+No production deploy or paid request was performed.
+
+## v12: user-supplied local quotations and exact cart totals
+
+The shopping screen supports one explicitly selected retailer and city/area with user-entered price per package or weighted quantity. Quotations are local-only, valid for seven days, scoped to a selected store, and clearly labeled as manual. Changing scope requires confirmation and clears the previous book. No region/address is sent to the model; only the calculation rate and purchase unit are included. Expired quotations revert to reference/estimated prices. This is not a live regional retailer integration or stock check. Cart and server validation round each line to kopecks, then sum integer kopecks. The public reference freshness is based on the observed date, not the date a record was checked. Production deployment remains blocked pending staging and live acceptance.
+
+## v13: portable profile backup
+
+JSON export/import uses schema 1 with a strict allowlist, nested validation and bounds for household size, restrictions, preferences and pricing. Imports preserve known allergies and unknown custom allergy names (the latter still block unsafe automatic generation). A backup restores the questionnaire and valid local quotes, not menus, purchased checkmarks or active server jobs; exported data excludes recipes, resume state and recovery capabilities. The user must confirm replacement, and an active generation blocks import. No cloud account or automatic sync has been introduced. Imported price rows must pass the same local validity checks as manually entered quotes.
+
+## v14: queue concurrency and release gates
+
+State changes and alarm scheduling are transactional. Cleanup retains the current day's start counter and a cancellation tombstone. A late provider response cannot replace a different job; missed replacement alarms are re-armed. Regression tests use a serialized in-memory storage model, including 20 simultaneous start requests, cancellation races and provider completion after replacement. This does not substitute for staging on the actual Durable Object platform.
+
+The WebKit CI browser was upgraded from Playwright 1.56.1 to 1.57.0 because the upstream release addresses the navigation/reload crash described in https://github.com/microsoft/playwright/issues/43949. The browser test still performs real reloads.
+
+Production smoke now requires a successful Offline PR checks workflow for the exact main commit, including browser checks. The weekly workflow no longer runs automatically: it requires an explicit paid acceptance flag and a matching successful deployment smoke report for the expected Worker version. This prevents a skipped smoke run from silently launching a paid test. These are repository-side release safeguards, not evidence of deployment.
+
+### Release checklist
+- [ ] Green offline CI for the release commit.
+- [ ] Separate staging Worker with synthetic data, its own quota and verification keys; verify the migration and concurrent-job behavior.
+- [ ] Explicit approval for the production migration and deployment; verify bindings without exposing secret values.
+- [ ] Manual deployment smoke with `deploy: true`, then weekly acceptance with `paid_acceptance: true`.
+- [ ] Retire the obsolete Railway AI endpoint after the protected backend passes.
+- [ ] Verify on physical iOS/Android devices, monitor provider spend and errors, and document remaining limitations (manual local prices, no account sync).
