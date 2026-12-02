@@ -264,19 +264,40 @@ async function generateWeeklyParts(capability,signal,transport=requestAI,onProgr
 function validJobState(state){
  return !!state&&['queued','running','waiting','done','failed'].includes(state.status)&&Number.isInteger(state.total)&&state.total>=1&&state.total<=7&&Number.isInteger(state.done)&&state.done>=0&&state.done<=state.total&&(state.status!=='done'||state.done===state.total&&!!state.result&&typeof state.result==='object');
 }
+function transientJobError(e){return e.code==='JOB_BAD_RESPONSE'||(!e.code&&!e.status)||[408,429,500,502,503,504].includes(e.status)}
+function checkedJobState(state){
+ if(!validJobState(state)){const e=Error('Некорректный ответ серверной задачи.');e.code='JOB_BAD_RESPONSE';throw e}
+ return state;
+}
 async function recoverJobStatus(read,signal,pause=waitForRetry){
  for(let attempt=0;;attempt++){
   if(signal?.aborted)throw Error('Генерация отменена.');
   try{
    const state=await read();
    if(signal?.aborted)throw Error('Генерация отменена.');
-   if(!validJobState(state)){const e=Error('Некорректный ответ серверной задачи.');e.code='JOB_BAD_RESPONSE';throw e}
-   return state;
+   return checkedJobState(state);
   }catch(e){
    if(signal?.aborted)throw Error('Генерация отменена.');
-   const transient=e.code==='JOB_BAD_RESPONSE'||(!e.code&&!e.status)||[408,429,500,502,503,504].includes(e.status);
-   if(!transient||attempt>=2)throw e;
+   if(!transientJobError(e)||attempt>=2)throw e;
    await pause(1000*2**attempt,signal);
+  }
+ }
+}
+// A failed mutation response may mean the server applied it successfully.
+// Never replay a mutation automatically on a transport error; read the same job.
+async function recoverJobMutation(write,read,signal,pause=waitForRetry){
+ if(signal?.aborted)throw Error('Генерация отменена.');
+ try{
+  const state=await write();
+  if(signal?.aborted)throw Error('Генерация отменена.');
+  return checkedJobState(state);
+ }catch(e){
+  if(signal?.aborted)throw Error('Генерация отменена.');
+  if(!transientJobError(e))throw e;
+  try{return await recoverJobStatus(read,signal,pause)}catch(statusError){
+   if(signal?.aborted)throw statusError;
+   if(statusError.code==='JOB_NOT_FOUND')throw e;
+   throw statusError;
   }
  }
 }
@@ -318,16 +339,18 @@ async function durableWeekly(capability,signal,onProgress){
   try{storeServerJob()}catch{serverJob=null;throw Error('Не удалось сохранить ключ восстановления. Разрешите локальное хранилище браузера.')}
  }
  const ref=serverJob;const explicitlyRetry=ref.status==='failed';let state;
+ const readStatus=()=>durableRequest(ref,'status',null,capability,signal);
+ const mutate=(action,body)=>recoverJobMutation(()=>durableRequest(ref,action,body,capability,signal),readStatus,signal);
  try{state=await recoverJobStatus(()=>durableRequest(ref,'status',null,capability,signal),signal)}catch(e){
   if(e.code!=='JOB_NOT_FOUND')throw e;
   if(ref.confirmed)throw e
   if(signal?.aborted)throw Error('Генерация отменена.');
-  try{state=await durableRequest(ref,'start',payload,capability,signal)}catch(first){
+  try{state=await mutate('start',payload)}catch(first){
    if(first.code==='JOB_CANCELLED'){if(serverJob?.token===ref.token)clearServerJob();throw first}if(first.code!=='VERIFY_REQUIRED')throw first;
-   sessionCache=null;state=await durableRequest(ref,'start',payload,capability,signal);
+   sessionCache=null;state=await mutate('start',payload);
   }
  }
- if(explicitlyRetry&&state.status==='failed'&&state.canRetry){try{state=await durableRequest(ref,'retry',null,capability,signal)}catch(e){if(e.code!=='VERIFY_REQUIRED')throw e;sessionCache=null;state=await durableRequest(ref,'retry',null,capability,signal)}}
+ if(explicitlyRetry&&state.status==='failed'&&state.canRetry){try{state=await mutate('retry',null)}catch(e){if(e.code!=='VERIFY_REQUIRED')throw e;sessionCache=null;state=await mutate('retry',null)}}
  const started=Date.now();
  for(;;){
   if(signal?.aborted||serverJob?.token!==ref.token)throw Error('Генерация отменена.');

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const src=readFileSync(new URL('../src/generation.js',import.meta.url),'utf8');
-const {recoverJobStatus,validJobState,requireCurrentJob}=new Function(src.slice(src.indexOf('function validJobState('),src.indexOf('async function durableRequest('))+'\nreturn {recoverJobStatus,validJobState,requireCurrentJob};')();
+const {recoverJobStatus,validJobState,requireCurrentJob,recoverJobMutation}=new Function(src.slice(src.indexOf('function validJobState('),src.indexOf('async function durableRequest('))+'\nreturn {recoverJobStatus,validJobState,requireCurrentJob,recoverJobMutation};')();
 const running={status:'running',done:2,total:7};
 const error=(status,code)=>Object.assign(Error('test'),{status,code});
 test('status polling recovers from transport and gateway failures without starting a job',async()=>{
@@ -41,4 +41,17 @@ test('detaching local polling aborts only the local controller, not the server j
  const harness=new Function('controller','onCancel', 'let generationStatusTimer=null,generationToken=1,generationController=controller,aiBusy=true,generationTab="plan",generationError="",generationProgress="",serverJob={token:"saved"};function cancelServerJob(){onCancel()}function clearWeeklyResume(){}'+src.slice(src.indexOf('function cancelGeneration(){'),src.indexOf('function requestId(){'))+';return {detachGeneration,cancelGeneration,state:()=>({generationToken,aiBusy,serverJob})};')(controller,()=>calls++);
  harness.detachGeneration();assert.equal(controller.signal.aborted,true);assert.equal(calls,0);assert.deepEqual(harness.state(),{generationToken:2,aiBusy:false,serverJob:{token:'saved'}});
  harness.cancelGeneration();assert.equal(calls,1);
+});
+
+test('lost mutation response recovers the same job without replaying the write',async()=>{
+ let writes=0,reads=0;const state=await recoverJobMutation(async()=>{writes++;throw Error('connection lost')},async()=>{reads++;return running},null,async()=>{});
+ assert.deepEqual(state,running);assert.equal(writes,1);assert.equal(reads,1);
+});
+test('malformed mutation response is reconciled, but explicit refusal is not',async()=>{
+ let reads=0;assert.deepEqual(await recoverJobMutation(async()=>null,async()=>{reads++;return running},null,async()=>{}),running);
+ await assert.rejects(recoverJobMutation(async()=>{throw error(403,'VERIFY_REQUIRED')},async()=>{reads++;return running},null,async()=>{}),{code:'VERIFY_REQUIRED'});assert.equal(reads,1);
+});
+test('unconfirmed write remains recoverable if status is missing or cancelled',async()=>{
+ let writes=0;const failure=Error('lost response');await assert.rejects(recoverJobMutation(async()=>{writes++;throw failure},async()=>{throw error(404,'JOB_NOT_FOUND')},null,async()=>{}),e=>e===failure);
+ const controller=new AbortController();await assert.rejects(recoverJobMutation(async()=>{writes++;controller.abort();throw failure},async()=>{throw Error('unexpected status request')},controller.signal,async()=>{}),/отменена/);assert.equal(writes,2);
 });
