@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../worker.mjs',import.meta.url),'utf8');
-const {renderCookingSteps,safeDefaultSteps}=new Function(source.replaceAll('export class ','class ').replace('export default {','const worker={')+'\nreturn {renderCookingSteps,safeDefaultSteps};')();
+const {renderCookingSteps,safeDefaultSteps,expandedCatalog}=new Function(source.replaceAll('export class ','class ').replace('export default {','const worker={')+'\nreturn {renderCookingSteps,safeDefaultSteps,expandedCatalog};')();
 const catalog={chicken:{name:'Курица'},tomato:{name:'Помидор'},egg:{name:'Яйцо'},flour:{name:'Мука'}};
 const step=(action,...ids)=>({action,ids});
 const run=(steps,ingredients={chicken:100,tomato:80})=>renderCookingSteps({steps},catalog,ingredients,['Плита']);
@@ -22,4 +22,16 @@ test('repaired flour and poultry method does not fry in water',()=>{
  const steps=safeDefaultSteps(ingredients,['Плита']);
  assert.ok(!steps.some(s=>s.action==='fry'&&s.ids.includes('water')));
  assert.ok(run(steps,ingredients));
+});
+
+test('expanded raw animal ingredients have the same protection',()=>{
+ for(const name of ['Говядина','Треска','Тунец','Фарш говяжий']){
+  const id=Object.keys(expandedCatalog).find(k=>expandedCatalog[k].name===name);
+  assert.ok(id,name);
+  const c={...catalog,[id]:{name}};
+  const ingredients={[id]:100,tomato:80};
+  const r=steps=>renderCookingSteps({steps},c,ingredients,['Плита']);
+  assert.equal(r([step('mix',id,'tomato'),step('boil',id),step('serve',id,'tomato')]),null,name);
+  assert.ok(r([step('stew',id,'tomato'),step('serve',id,'tomato')]),name);
+ }
 });

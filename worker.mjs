@@ -27,7 +27,7 @@ function safeDefaultSteps(ingredients,equipment){
 function renderCookingSteps(recipe,catalog,ingredients,availableEquipment){
  if(!Array.isArray(recipe.steps)||recipe.steps.length<1||recipe.steps.length>6)return null;
  const used=new Set(),cooked=new Set(),equipment=new Set(),lines=[],contaminated=new Set();
- const rawAnimal=id=>['chicken','fish','turkey','pork','egg'].includes(id)||['Куриная печень','Говядина','Фарш','Креветки','Индейка','Свинина'].includes(expandedCatalog[id]?.name);
+ const rawAnimal=id=>['chicken','fish','turkey','pork','egg'].includes(id)||['Говядина','Треска','Тунец','Фарш говяжий'].includes(expandedCatalog[id]?.name);
  for(const step of recipe.steps){
   if(!step||typeof step.action!=='string'||!Object.hasOwn(cookingActions,step.action)||!Array.isArray(step.ids)||!step.ids.length||new Set(step.ids).size!==step.ids.length)return null;
   const required=cookingEquipment[step.action];
