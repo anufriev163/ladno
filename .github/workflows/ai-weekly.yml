@@ -28,6 +28,7 @@ jobs:
           node --input-type=module <<'NODE'
           import {readFile,writeFile} from 'node:fs/promises';
           import {randomBytes} from 'node:crypto';
+          import {releaseFingerprint,smokeMatchesRelease} from './scripts/release-gate.mjs';
           const base='https://ladno.anufrievdenis1996-4f6.workers.dev';
           const origin='https://anufriev163.github.io';
           const report={checkedAt:new Date().toISOString(),runId:process.env.GITHUB_RUN_ID,commit:process.env.GITHUB_SHA,fixture:{adults:1,days:7,mealsPerDay:3,budget:4500,diet:'Без мяса',allergies:['Молоко'],dislikes:[],equipment:['Плита']},result:'not_tested'};
@@ -44,7 +45,8 @@ jobs:
             const expected=source.match(/version:'(cloudflare-v[0-9]+)'/)?.[1];
             report.expectedVersion=expected||null;
             const smoke=JSON.parse(await readFile('diagnostics/ai-smoke-result.json','utf8'));
-            if(smoke.result!=='passed'||smoke.deployment!=='deployed'||smoke.version?.version!==expected||smoke.expectedVersion!==expected||smoke.generation?.model!=='claude-haiku-5-5')throw Error('SMOKE_REQUIRED');
+            report.releaseFingerprint=await releaseFingerprint();
+            if(!smokeMatchesRelease(smoke,expected,report.releaseFingerprint))throw Error('SMOKE_REQUIRED');
             if(!expected||server.version!==expected||(!server.capabilities?.includes('structured-recipe-steps')||!server.capabilities?.includes('durable-weekly-jobs')))throw Error('DEPLOYMENT_REQUIRED');
             const worker=new Function(source.slice(0,source.indexOf('const ORIGIN='))+'\nreturn {validInput,validateGenerated};')();
             const {adults,budget,diet,allergies,dislikes,equipment}=report.fixture;
