@@ -4,7 +4,7 @@
 
 The manually dispatched **AI connectivity smoke test** workflow (explicit `deploy: true`) deploys a version of the existing Cloudflare Worker `ladno` and generates one recipe. Set the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Use a Cloudflare account API token with `Individual Workers Editor` for `ladno`. The workflow keeps the existing Worker secrets and bindings and does not change routes or create a Worker.
 
-**Full weekly AI acceptance** automatically runs after a successful smoke test and can also be started manually. It generates 21 dishes with a synthetic profile and checks cooking steps, dietary exclusions, serving quantities, and the total cost of whole packages. Both workflows record sanitized results under `diagnostics/`.
+**Full weekly AI acceptance** is manually dispatched with `paid_acceptance: true` after a successful smoke test for the deployed version. It generates 21 dishes with a synthetic profile and checks cooking steps, dietary exclusions, serving quantities, and the total cost of whole packages. Both workflows record sanitized results under `diagnostics/`.
 
 The Worker renders AI cooking instructions from validated actions and ingredient IDs. To check the allergy regression locally, run `node --test`. The browser retains validated days for 48 hours and reuses them when the profile, catalog, and backend match.
 
@@ -32,7 +32,7 @@ The existing production and diagnostic daily limits are unchanged. Diagnostic jo
 
 ### Required migration before v9 production deployment
 
-The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.44.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then manually run the smoke workflow with `deploy: true` and verify the full weekly workflow. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
+The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.44.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then manually run the smoke workflow with `deploy: true` and, after success, manually dispatch the full weekly workflow with `paid_acceptance: true`. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
 
 Reference: https://developers.cloudflare.com/workers/versions-and-deployments/deployment-management/#durable-object-migrations
 
@@ -61,3 +61,19 @@ The shopping screen supports one explicitly selected retailer and city/area with
 ## v13: portable profile backup
 
 JSON export/import uses schema 1 with a strict allowlist, nested validation and bounds for household size, restrictions, preferences and pricing. Imports preserve known allergies and unknown custom allergy names (the latter still block unsafe automatic generation). A backup restores the questionnaire and valid local quotes, not menus, purchased checkmarks or active server jobs; exported data excludes recipes, resume state and recovery capabilities. The user must confirm replacement, and an active generation blocks import. No cloud account or automatic sync has been introduced. Imported price rows must pass the same local validity checks as manually entered quotes.
+
+## v14: queue concurrency and release gates
+
+State changes and alarm scheduling are transactional. Cleanup retains the current day's start counter and a cancellation tombstone. A late provider response cannot replace a different job; missed replacement alarms are re-armed. Regression tests use a serialized in-memory storage model, including 20 simultaneous start requests, cancellation races and provider completion after replacement. This does not substitute for staging on the actual Durable Object platform.
+
+The WebKit CI browser was upgraded from Playwright 1.56.1 to 1.57.0 because the upstream release addresses the navigation/reload crash described in https://github.com/microsoft/playwright/issues/43949. The browser test still performs real reloads.
+
+Production smoke now requires a successful Offline PR checks workflow for the exact main commit, including browser checks. The weekly workflow no longer runs automatically: it requires an explicit paid acceptance flag and a matching successful deployment smoke report for the expected Worker version. This prevents a skipped smoke run from silently launching a paid test. These are repository-side release safeguards, not evidence of deployment.
+
+### Release checklist
+- [ ] Green offline CI for the release commit.
+- [ ] Separate staging Worker with synthetic data, its own quota and verification keys; verify the migration and concurrent-job behavior.
+- [ ] Explicit approval for the production migration and deployment; verify bindings without exposing secret values.
+- [ ] Manual deployment smoke with `deploy: true`, then weekly acceptance with `paid_acceptance: true`.
+- [ ] Retire the obsolete Railway AI endpoint after the protected backend passes.
+- [ ] Verify on physical iOS/Android devices, monitor provider spend and errors, and document remaining limitations (manual local prices, no account sync).
