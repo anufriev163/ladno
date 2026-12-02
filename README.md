@@ -32,7 +32,7 @@ The existing production and diagnostic daily limits are unchanged. Diagnostic jo
 
 ### Required migration before v9 production deployment
 
-The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.44.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then manually run the smoke workflow with `deploy: true` and, after success, manually dispatch the full weekly workflow with `paid_acceptance: true`. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
+The new `MenuJob` class requires the v2 SQLite migration in `wrangler.toml`. A lifecycle migration cannot be applied through `wrangler versions upload`. The automatic smoke deployment intentionally stops with `job_migration_required` until the MENU_JOB binding exists. After configuring the v8 security bindings, validate in a separate staging Worker with a separate quota and synthetic credentials. Only then, with explicit release approval, run `npx --yes wrangler@4.170.0 deploy --config wrangler.toml --name ladno` against the existing Worker to apply v2; do not delete or recreate MENU_QUOTA. Then manually run the smoke workflow with `deploy: true` and, after success, manually dispatch the full weekly workflow with `paid_acceptance: true`. Retain the main-branch release gate until both pass. The migration and live paid tests have not been executed by this branch work.
 
 Reference: https://developers.cloudflare.com/workers/versions-and-deployments/deployment-management/#durable-object-migrations
 
@@ -114,7 +114,7 @@ The Infrastructure preflight workflow runs on audit-branch pushes (or manual dis
 
 ### Local staging runtime (no deployment)
 
-The `Local staging runtime` workflow runs the unchanged Worker in Miniflare/workerd using actual local SQLite Durable Object storage and automatic alarms. All outbound Worker requests are intercepted; only a synthetic Haiku response is returned, with no external provider calls or real credentials. It verifies seven days and 21 meal slots, exact provider-call count, duplicate start, authorization, foreign-token rejection and acknowledgement cleanup. Locally run `npm install --no-save --package-lock=false wrangler@4.44.0` and `node scripts/staging-runtime.mjs`. This is a local runtime integration gate, not a deployed Cloudflare staging Worker, live model acceptance or proof of production migrations.
+The `Local staging runtime` workflow runs the unchanged Worker in Miniflare/workerd using actual local SQLite Durable Object storage and automatic alarms. All outbound Worker requests are intercepted; only a synthetic Haiku response is returned, with no external provider calls or real credentials. It verifies seven days and 21 meal slots, exact provider-call count, duplicate start, authorization, foreign-token rejection and acknowledgement cleanup. Locally run `npm install --no-save --package-lock=false wrangler@4.170.0` and `node scripts/staging-runtime.mjs`. This is a local runtime integration gate, not a deployed Cloudflare staging Worker, live model acceptance or proof of production migrations.
 
 ### Browser-to-runtime E2E
 
@@ -123,3 +123,5 @@ The staging workflow also runs Chromium in a mobile viewport against the unmodif
 ### CI dependency audit
 
 The `CI dependency audit` workflow resolves the pinned Wrangler and Playwright test/deployment tooling in a temporary directory, with lifecycle scripts disabled. It saves the generated lockfile and npm audit JSON as short-lived artifacts, reports vulnerability counts, affected packages and proposed fix versions, and fails on high or critical findings (or audit failure). The app itself remains dependency-free. The report represents the audit resolution at that run, not an attestation of every other runner's installed transitive dependencies. Review findings before changing pinned tools; never run `npm audit fix --force` automatically.
+
+The dependency audit on the former Wrangler 4.44.0 resolution reported six high-severity affected packages (Wrangler, Miniflare, sharp, undici, ws and zod). All Wrangler commands now pin npm's proposed 4.170.0 fix; the updated audit and local runtime/browser checks must pass before this change is accepted. No automatic force-fix or live deployment was run.

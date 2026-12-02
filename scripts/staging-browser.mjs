@@ -37,7 +37,7 @@ const appUrl=origin+'/ladno/';
 const api='https://ladno.anufrievdenis1996-4f6.workers.dev';
 const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
 const catalog=await readFile(new URL('../catalog-prices.json',import.meta.url),'utf8');
-let browser,starts=0,acks=0,lostStart=false;
+let browser,page,starts=0,acks=0,lostStart=false;const trace=[],errors=[];
 try{
  browser=await chromium.launch({headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
@@ -47,15 +47,23 @@ try{
   if(request.url()===appUrl&&method==='GET')return route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:html});
   if(request.url()==='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json'&&method==='GET')return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin},body:catalog});
   if(url.origin!==api)return route.abort();
-  const response=await mf.dispatchFetch('https://local.test'+url.pathname+url.search,{method,headers:{...await request.allHeaders(),Origin:origin,'CF-Connecting-IP':'203.0.113.1'},...(method==='POST'?{body:request.postData()}: {})});
+  const headers=await request.allHeaders();
+  // Forward only the headers the application API needs. Avoid stale browser
+  // content lengths, transfer encoding and host metadata in local dispatch.
+  const forward={Origin:origin,'CF-Connecting-IP':'203.0.113.1'};
+  for(const name of ['content-type','x-menu-session','access-control-request-method','access-control-request-headers'])if(headers[name])forward[name]=headers[name];
+  const response=await mf.dispatchFetch('https://local.test'+url.pathname+url.search,{method,headers:forward,...(method==='POST'?{body:request.postData()}: {})});
+  let code=null;try{const data=await response.clone().json();code=typeof data.code==='string'&&/^[A-Z_]{1,50}$/.test(data.code)?data.code:null}catch{}
+  trace.push({method,path:url.pathname,status:response.status,code});
   if(url.pathname==='/api/jobs/start'&&method==='POST'){
    starts++;assert.equal(response.status,202);
    if(!lostStart){lostStart=true;await response.body?.cancel();return route.abort('failed')}
   }
   if(url.pathname==='/api/jobs/ack'&&method==='POST'){assert.equal(response.status,200);acks++}
-  return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
+  const responseHeaders=Object.fromEntries(response.headers);delete responseHeaders['content-length'];delete responseHeaders['content-encoding'];delete responseHeaders['transfer-encoding'];
+  return route.fulfill({status:response.status,headers:responseHeaders,body:Buffer.from(await response.arrayBuffer())});
  });
- const page=await context.newPage(),errors=[];
+ page=await context.newPage();
  page.on('pageerror',e=>errors.push(e.message));
  const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',source:'local',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults:1,children:0,budget:4500,days:[0,1,2,3,4,5,6],meals:['Завтрак','Обед','Ужин'],equipment:['Плита'],diet:'Без мяса',allergies:['Молоко'],dislikes:[],style:'Разнообразие',plan:[],checked:[]};
  await page.addInitScript(s=>{
@@ -90,4 +98,7 @@ try{
  await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({browser:'Chromium mobile viewport',days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,externalRequests:0},null,2));
+}catch(error){
+ console.error(JSON.stringify({trace,starts,acks,providerCalls,verificationCalls,unexpectedCalls,pageErrors:errors,ui:page?await page.locator('main').innerText({timeout:3000}).catch(()=>null):null},null,2));
+ throw error;
 }finally{await browser?.close();await mf.dispose()}
