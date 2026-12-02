@@ -93,3 +93,7 @@ Checked shopping items now retain the quantity and unit that the user marked as 
 ### Durable job recovery
 
 Read-only status polling retries network errors, malformed replies, and temporary HTTP failures at most twice (1s and 2s backoff). It never automatically repeats a paid job start or retry as part of this recovery loop. An explicit not-found response on an unconfirmed start still uses the existing idempotent start protocol. Profile/catalog or backend mismatch no longer implicitly cancels a saved server job; the user must restore the original parameters or explicitly cancel. Browser history navigation detaches an active durable job from local polling rather than cancelling it, although changing weekly questionnaire parameters may still prevent resuming until restored. The client does not guarantee resumption after an IP change or expiry of the 48-hour token. Offline tests mock status responses; live provider acceptance is separate.
+
+### Quota concurrency and midnight rollover
+
+The UTC reset clears only the daily spending counter, retaining unexpired active leases, request IDs and rolling IP limits across midnight. A stale alarm handler cannot reschedule a different replacement job through its early scheduling path. Offline stress tests use serialized in-memory transactions with 100 concurrent reservations; these do not measure Cloudflare platform throughput or live provider capacity.

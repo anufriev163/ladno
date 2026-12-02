@@ -279,8 +279,10 @@ export class MenuQuota {
   const daily=Math.max(1,Math.min(200,Math.floor(Number(diagnostic?this.env.DAILY_TEST_AI_LIMIT:this.env.DAILY_AI_LIMIT)||(diagnostic?20:50))));
   const maxActive=Math.max(1,Math.min(20,Math.floor(Number(this.env.MAX_ACTIVE_AI)||4)));
   return this.ctx.storage.transaction(async tx=>{
-   let s=await tx.get('state');if(!s||s.day!==day)s={day,used:0,windows:{},requests:{},active:{}};
-   s.active??={};
+   let s=await tx.get('state');if(!s)s={day,used:0,windows:{},requests:{},active:{}};
+   // UTC rollover resets only spending, not live leases or rolling limits.
+   if(s.day!==day){s.day=day;s.used=0}
+   s.windows??={};s.requests??={};s.active??={};
    for(const [k,v] of Object.entries(s.active))if(now-v.started>=120000)delete s.active[k];
    if(new URL(req.url).pathname==='/release'){delete s.active[data.id];await tx.put('state',s);return json({ok:true})}
    for(const [k,v] of Object.entries(s.windows))if(now-v.start>=600000)delete s.windows[k];
@@ -488,7 +490,7 @@ export class MenuJob {
   this.running=true;
   const storage=this.ctx.storage;
   let j;
-  const schedule=async at=>storage.setAlarm(Math.max(Date.now()+1,at));
+  const schedule=async at=>storage.transaction(async tx=>{const current=await tx.get('job');if(!current||!j||!sameSecret(current.token,j.token))return false;await tx.setAlarm(Math.max(Date.now()+1,Math.min(at,current.expiresAt)));return true});
   const persist=async(next,at)=>storage.transaction(async tx=>{
    const current=await tx.get('job');if(!current||current.expiresAt<=Date.now()||!sameSecret(current.token,next.token))return false;
    await tx.put('job',next);await tx.setAlarm(Math.max(Date.now()+1,Math.min(at,next.expiresAt)));return true;
