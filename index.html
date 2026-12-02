@@ -1507,7 +1507,7 @@ function menuVarietyMarkup(){
  if(s.days.length<2||!v.total)return '';
  return '<details class="info-details"><summary>разнообразие меню</summary><p>'+v.unique+' из '+v.total+' приёмов пищи имеют разные сочетания продуктов в рамках своего типа.'+(v.repeated?' Повторные сочетания: '+v.repeated+'. Это помогает оценить однообразие; одинаковые продукты могут готовиться по-разному.':'')+' Состав и повторное использование продуктов зависят от бюджета и ограничений.</p></details>';
 }
-function mealCountLabel(n){return n===1?'приём пищи':n>=2&&n<=4?'приёма пищи':'приёмов пищи'}
+function mealCountLabel(n){const last=n%10,teens=n%100>=11&&n%100<=14;return !teens&&last===1?'приём пищи':!teens&&last>=2&&last<=4?'приёма пищи':'приёмов пищи'}
 function plan(){
  const issue=s.plan.length&&auditPlan(s.plan);if(issue){reviewView('Меню на неделю',issue);return}
  if(!s.plan.length){emptyView('Меню','Составьте меню на неделю.');return}
