@@ -97,3 +97,7 @@ Read-only status polling retries network errors, malformed replies, and temporar
 ### Quota concurrency and midnight rollover
 
 The UTC reset clears only the daily spending counter, retaining unexpired active leases, request IDs and rolling IP limits across midnight. A stale alarm handler cannot reschedule a different replacement job through its early scheduling path. Offline stress tests use serialized in-memory transactions with 100 concurrent reservations; these do not measure Cloudflare platform throughput or live provider capacity.
+
+### API input and polling security
+
+Job status requests (including unknown recovery tokens) now use an independent quota of 60 per IP and 600 globally per minute. Cancellation and acknowledgement remain available even if polling is throttled. Session verification requires application/json and rejects oversized and malformed UTF-8 bodies before calling Turnstile. These auxiliary limits do not consume the AI quota. GitHub Pages shares an origin across repositories under the account, so localStorage is not isolated from other same-origin applications; a dedicated origin is recommended before broader deployment. No credentials were changed.

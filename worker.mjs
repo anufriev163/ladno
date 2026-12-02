@@ -255,7 +255,7 @@ function json(data,status=200,origin=''){return new Response(JSON.stringify(data
 async function readJSON(req){
  if(Number(req.headers.get('Content-Length'))>LIMIT)throw Error('size');
  const reader=req.body?.getReader();if(!reader)throw Error('json');
- const decoder=new TextDecoder();let raw='',bytes=0;
+ const decoder=new TextDecoder('utf-8',{fatal:true});let raw='',bytes=0;
  try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>LIMIT){await reader.cancel();throw Error('size')}raw+=decoder.decode(value,{stream:true})}raw+=decoder.decode();return JSON.parse(raw)}finally{reader.releaseLock()}
 }
 // SQLite-backed Durable Object. One reservation per request; UTC daily quota
@@ -265,7 +265,7 @@ export class MenuQuota {
  async fetch(req){
   const data=await req.json(), now=Date.now(),day=new Date(now).toISOString().slice(0,10);
   if(new URL(req.url).pathname==='/aux'){
-   const policy={products:{global:120,perIP:12},session:{global:60,perIP:6}}[data.kind];
+   const policy={products:{global:120,perIP:12},session:{global:60,perIP:6},jobs:{global:600,perIP:60}}[data.kind];
    if(!policy||typeof data.ip!=='string'||!/^[a-f0-9]{64}$/.test(data.ip))return json({code:'INVALID_AUX'},400);
    const bucket=Math.floor(now/60000),retryAfter=Math.max(1,Math.ceil(((bucket+1)*60000-now)/1000));
    return this.ctx.storage.transaction(async tx=>{
@@ -588,6 +588,7 @@ export default {
     const payload=body.payload;
     if(action==='start'&&(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined||Object.entries(payload.profile.quantityLimits).some(([id,n])=>n>ingredientLimit(id,'quantityLimits',payload.profile.days.length))))return send({code:'INVALID_PROFILE'},400);
    }
+   if(action==='status'){const reserved=await reserveAux(req,env,'jobs');if(reserved)return send(reserved.data,reserved.status)}
    try{
     const owner=await quotaIdentity(req,env);
     const stub=env.MENU_JOB.get(env.MENU_JOB.idFromName(diagnostic?'diagnostic|'+owner:owner));
@@ -598,7 +599,8 @@ export default {
   if(path==='/api/session'&&req.method==='POST'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    if(!session.required||!session.configured)return send({error:'Session service unavailable',code:'NOT_CONFIGURED'},503);
-   let data;try{data=await readJSON(req)}catch{return send({error:'Invalid JSON'},400)}
+   if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
+   let data;try{data=await readJSON(req)}catch(e){return send({error:e.message==='size'?'Payload too large':'Invalid JSON'},e.message==='size'?413:400)}
    if(typeof data?.token!=='string'||!data.token||data.token.length>2048)return send({error:'Invalid verification token',code:'VERIFY_REQUIRED'},400);
    const reserved=await reserveAux(req,env,'session');if(reserved)return send(reserved.data,reserved.status);
    try{
