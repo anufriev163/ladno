@@ -35,3 +35,9 @@ test('expanded raw animal ingredients have the same protection',()=>{
   assert.ok(r([step('stew',id,'tomato'),step('serve',id,'tomato')]),name);
  }
 });
+
+test('combined chopping and uncooked flour propagate contamination',()=>{
+ assert.equal(run([step('chop','chicken','tomato'),step('boil','chicken'),step('serve','chicken','tomato')]),null);
+ assert.equal(run([step('mix','flour','tomato'),step('boil','flour'),step('serve','flour','tomato')],{flour:20,tomato:80}),null);
+ assert.ok(run([step('mix','flour','tomato'),step('stew','flour','tomato')],{flour:20,tomato:80}));
+});

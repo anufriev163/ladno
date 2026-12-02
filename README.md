@@ -81,3 +81,7 @@ Production smoke now requires a successful Offline PR checks workflow for the ex
 ## v15: Haiku 5.5 provider switch
 
 The production candidate requests `claude-haiku-5-5` through the existing AnyModel endpoint, with `thinking: {type: 'disabled'}` and bounded JSON output. DeepSeek-specific `reasoning_effort: 'none'` is omitted. Recipe, diet, quota and budget validation are unchanged. The smoke and weekly acceptance workflows require the v15 release and the new requested model; the smoke still rejects observed reasoning. No successful live Haiku request or deployment is assumed until the diagnostic report confirms it.
+
+## v16: cooking step contamination checks
+
+Structured steps track contamination introduced by uncooked animal ingredients or flour during mixing, blending, or combined cutting. A contaminated ingredient must undergo a later heat step before serving or completion; washing raw animal ingredients is rejected. This covers the curated raw meat and fish IDs. The deterministic replacement for rejected steps remains enabled and no longer suggests frying flour in water. These are structural checks on represented ingredients/actions, not validation of physical food handling, temperature, cooking time or nutritional adequacy. Guidance: https://www.cdc.gov/food-safety/prevention/index.html and https://www.foodsafety.gov/keep-food-safe/4-steps-to-food-safety. Full paid weekly acceptance and release are separate from these regression checks.
