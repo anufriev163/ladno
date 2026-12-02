@@ -515,7 +515,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .local-price-editor label{display:block;margin:12px 0}.local-price-editor select,.local-price-editor input:not([type=checkbox]){width:100%;margin-top:5px}.local-price-editor .price-weight{display:flex;align-items:center;gap:8px}.local-price-editor button{margin:5px 0}
 
 /* v15 — light, warm, quiet surfaces. Native disclosure semantics stay intact. */
-:root{--surface-day:#f7f8f4;--surface-line:#e2e7dc;--surface-muted:#f3f5ef;--accent-ink:#36563f;--accent-soft:#e8eee4;--accent-border:#d5dfd0;}
+:root{--surface-day:#f7faef;--surface-line:#e1e9d4;--surface-muted:#f2f6e8;--accent-ink:#527620;--accent-soft:#eaf3d9;--accent-border:#d4e4b7;--accent-fill:#8bbd45;--accent-on-fill:#20350c;--accent-hover:#dcebc4;}
 .info-details>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;color:var(--ink);font-weight:550}
 .info-details>summary::-webkit-details-marker{display:none}
 .info-details>summary::marker{content:""}
@@ -547,7 +547,8 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .plan-insights .nutrition-metrics>div{background:var(--surface-day);border-radius:12px;padding:10px 12px;min-width:0}
 .plan-insights .nutrition-metrics b{font-size:1.05rem}
 .shopping-page .shopping-summary{background:var(--surface-day);border-color:var(--surface-line);border-radius:20px}
-.shopping-page .grocery-check input:checked{background:var(--accent-ink);border-color:var(--accent-ink)}
+.shopping-page .grocery-check input:checked{background:var(--accent-fill);border-color:var(--accent-fill)}
+.shopping-page .grocery-check input:checked::after{color:var(--accent-on-fill)}
 .recipe-content .ingredients{background:var(--surface-day);border:1px solid var(--surface-line);border-radius:18px;padding:0 16px}
 .recipe-content .ingredients .row:last-child{border-bottom:0}
 .recipe-content .recipe-serving{color:var(--accent-ink)}
@@ -563,12 +564,12 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 }
 @media(min-width:600px) and (max-width:959px),(min-width:960px) and (max-width:1200px) and (orientation:portrait){.plan-page .week-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:960px){.plan-page .week-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:20px}.plan-page .plan-insights{max-width:780px}}
-@media(hover:hover) and (pointer:fine){.plan-page .meal-open:hover{background:#fff;color:var(--accent-ink)}.plan-page .refresh-pill:hover{background:#dce7d7}}
+@media(hover:hover) and (pointer:fine){.plan-page .meal-open:hover{background:#fff;color:var(--accent-ink)}.plan-page .refresh-pill:hover{background:var(--accent-hover)}}
 
 /* v16: one selected day; the full generated plan remains available via the week picker. */
 .week-picker{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin:0 0 20px;max-width:760px}
 .week-day{display:flex;align-items:center;justify-content:center;min-height:48px;min-width:0;padding:8px 0;border-radius:13px;border:1px solid var(--surface-line);color:var(--accent-ink);background:#fff;font-size:.95rem;font-weight:600;line-height:1.2}
-.week-day.is-selected{background:var(--accent-ink);border-color:var(--accent-ink);color:#fff}
+.week-day.is-selected{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--accent-on-fill)}
 .week-day.unavailable{background:#f7f7f7;color:#888;opacity:.7;cursor:default;border-color:transparent}
 .plan-page .week-grid.single-day{display:block;max-width:780px}
 .plan-page .single-day .day-section{padding:20px}
