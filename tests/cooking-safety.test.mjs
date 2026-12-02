@@ -41,3 +41,19 @@ test('combined chopping and uncooked flour propagate contamination',()=>{
  assert.equal(run([step('mix','flour','tomato'),step('boil','flour'),step('serve','flour','tomato')],{flour:20,tomato:80}),null);
  assert.ok(run([step('mix','flour','tomato'),step('stew','flour','tomato')],{flour:20,tomato:80}));
 });
+
+test('rejects frying in water and water-only steps',()=>{
+ const ingredients={chicken:100,tomato:80};
+ assert.equal(run([step('fry','chicken','water'),step('serve','chicken','tomato')],ingredients),null);
+ assert.equal(run([step('boil','water'),step('boil','chicken'),step('serve','chicken','tomato')],ingredients),null);
+ assert.equal(run([step('boil','chicken'),step('serve','chicken','tomato','water')],ingredients),null);
+ assert.ok(run([step('stew','chicken','water'),step('serve','chicken','tomato')],ingredients));
+ assert.ok(run([step('fry','chicken'),step('serve','chicken','tomato')],ingredients));
+});
+
+test('explicit serving must be final and include the whole dish',()=>{
+ assert.equal(run([step('boil','chicken'),step('serve','chicken','tomato'),step('chop','tomato')]),null);
+ assert.equal(run([step('boil','chicken'),step('chop','tomato'),step('serve','chicken')]),null);
+ assert.ok(run([step('boil','chicken'),step('chop','tomato'),step('serve','chicken','tomato')]));
+ assert.ok(run([step('stew','chicken','tomato')]));
+});
