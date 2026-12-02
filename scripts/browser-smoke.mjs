@@ -68,7 +68,7 @@ try{
    assert.ok(await page.locator('.recipe-method .steps li').count()>0);
    await width();await page.screenshot({path:screenshots+'/recipe.png',fullPage:true});
    await page.getByRole('button',{name:'Назад',exact:true}).click();await heading('Меню на неделю');
-   const secondMeal=await page.locator('.meal-open').nth(1).locator('b').innerText();
+   const secondMeal=await page.locator('.meal-open').nth(1).locator('b').textContent();
    await page.locator('.meal-open').nth(1).click();await heading(secondMeal);
    await page.reload({waitUntil:'domcontentloaded'});await heading(secondMeal);
    await page.getByRole('button',{name:'Назад',exact:true}).click();await heading('Меню на неделю');
@@ -81,7 +81,9 @@ try{
    assert.equal(await page.locator('.shopping-budget-row').getAttribute('data-act'),'budget-edit');
    await page.screenshot({path:screenshots+'/shopping.png',fullPage:true});
    const progress=page.locator('.shopping-progress progress');assert.equal(await progress.getAttribute('value'),'0');
-   const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();assert.equal(await checkbox.isChecked(),true);
+   const checkbox=page.locator('input[data-check="oats"]');await checkbox.evaluate(el=>{el.dataset.smokeIdentity='retained'});await checkbox.check();assert.equal(await checkbox.isChecked(),true);
+   assert.equal(await checkbox.getAttribute('data-smoke-identity'),'retained');assert.equal(await checkbox.evaluate(el=>el.closest('.grocery').classList.contains('done')),true);
+   await checkbox.uncheck();assert.equal(await progress.getAttribute('value'),'0');assert.equal(await checkbox.getAttribute('data-smoke-identity'),'retained');await checkbox.check();
    assert.equal(await progress.getAttribute('value'),'1');
    await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');assert.equal(await checkbox.isChecked(),true);assert.equal(await progress.getAttribute('value'),'1');
    await page.locator('.local-price-editor summary').click();
