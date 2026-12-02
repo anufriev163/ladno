@@ -1,0 +1,19 @@
+name: Local staging runtime
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: ['audit/**']
+permissions:
+  contents: read
+jobs:
+  workerd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false wrangler@4.44.0
+      - run: node scripts/staging-runtime.mjs
