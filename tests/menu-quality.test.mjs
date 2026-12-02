@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 const workerSource=readFileSync(new URL('../worker.mjs',import.meta.url),'utf8');
-const {recentCombinations:serverHistory,validateGenerated,validInput,jobPart}=new Function(workerSource.replaceAll('export class ','class ').replace('export default {','const worker={')+'\nreturn {recentCombinations,validateGenerated,validInput,jobPart};')();
+const {recentCombinations:serverHistory,validateGenerated,validInput,jobPart,mergeJobPart}=new Function(workerSource.replaceAll('export class ','class ').replace('export default {','const worker={')+'\nreturn {recentCombinations,validateGenerated,validInput,jobPart,mergeJobPart};')();
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults:1,budget:4500,days:[0,1,2,3,4,5,6],meals:['Завтрак','Обед','Ужин'],equipment:['Плита'],diet:'Без ограничений',allergies:[],dislikes:[],style:'Разнообразие'};
@@ -90,4 +90,28 @@ test('quick cooking preference does not impose variety guidance',()=>{
  const base=fixture();base.profile={...base.profile,days:[0,1],style:'Быстро и просто',quantityLimits:{rice:240,oil:40,milk:400}};
  const prior={recipes:[{ingredients:{rice:80}}],plan:[{day:0,meal:'Обед',id:0}]};
  assert.ok(!jobPart(base,prior,1,'test-request-0002').payload.correction.includes('Обед: rice'));
+});
+
+test('unused recipes cannot satisfy the scheduled menu or its animal variety check',()=>{
+ const data=fixture();
+ data.profile.diet='Без ограничений';
+ data.catalog={...data.catalog,chicken:{name:'Куриное филе',price:300,package:100,unit:'г'}};
+ for(const key of ['quantityLimits','dailyQuantityLimits','servingQuantityLimits'])data.profile[key]={...data.profile[key],chicken:200};
+ const rice={name:'Рис',type:'Обед',time:20,ingredients:{rice:80},steps:[{action:'boil',ids:['rice','water']}]};
+ const chicken={name:'Курица',type:'Обед',time:25,ingredients:{chicken:100},steps:[{action:'boil',ids:['chicken','water']}]};
+ const raw={recipes:[rice,chicken],plan:[{day:1,meal:'Обед',id:0}]};
+ let reason;
+ assert.equal(validateGenerated(raw,data,code=>{reason=code;return null}),null);
+ assert.equal(reason,'PLAN_SHAPE');
+ const empty={recipes:[],plan:[],note:''};
+ assert.throws(()=>mergeJobPart(data,empty,raw,{payload:data,needAnimal:true}),/MODEL_PLAN/);
+ assert.throws(()=>mergeJobPart(data,empty,{...raw,recipes:[rice]},{payload:data,needAnimal:true}),/DIVERSITY/);
+ const scheduled={recipes:[chicken],plan:raw.plan};
+ assert.ok(mergeJobPart(data,empty,scheduled,{payload:data,needAnimal:true}));
+});
+test('reusing a scheduled recipe is allowed when period limits permit',()=>{
+ const data=fixture();
+ data.profile={...data.profile,days:[0,1],quantityLimits:{...data.profile.quantityLimits,rice:240}};
+ const recipe={name:'Рис',type:'Обед',time:20,ingredients:{rice:80},steps:[{action:'boil',ids:['rice','water']}]};
+ assert.ok(validateGenerated({recipes:[recipe],plan:[{day:0,meal:'Обед',id:0},{day:1,meal:'Обед',id:0}]},data));
 });
