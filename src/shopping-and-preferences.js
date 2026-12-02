@@ -46,6 +46,7 @@ function priceEditorMarkup(basketRows){
 }
 function priceEditorAction(action){
  priceEditorOpen=true;priceEditorError='';
+ if(s.plan.length&&!s.weeklySetup&&!s.editingQuiz)syncPurchaseChecks();
  const read=id=>document.querySelector('#'+id);
  if(action==='price-scope'){
   const store=read('local-price-store')?.value,city=read('local-price-city')?.value.trim();
@@ -58,7 +59,7 @@ function priceEditorAction(action){
   if(!Number.isFinite(price)||Math.abs(price*100-cents)>1e-6||!setLocalQuote(id,pack,cents,!!read('local-price-weight')?.checked)){priceEditorError='Укажите допустимую цену от 0,01 до 5000 ₽ и целое количество от 1 до 5000. Цена за кг/л или штуку должна быть от 0,01 до 100 000 ₽.';render();return}
  }else if(action==='price-remove'){delete s.localPriceBook.rows[priceEditorId]}
  // Never silently cancel a durable job. It retains its original price fingerprint.
- clearWeeklyResume();save();render();
+ clearWeeklyResume();if(s.plan.length&&!s.weeklySetup&&!s.editingQuiz)syncPurchaseChecks();save();render();
 }
 const selectedProduct=k=>{let p=inCatalog()?s.priceItems?.[k]:null;return p&&p.store===s.priceStoreId&&Date.now()-p.updated<6*3600000?p:null};
 const allCatalogPrices=()=>inCatalog()&&basket().length>0&&basket().every(x=>x.product);

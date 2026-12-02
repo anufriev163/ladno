@@ -1,6 +1,31 @@
 function extraAllergyConflict(x){const n=norm(x.name);const terms={'Молоко':/молок|творог|йогурт|сыр|сливк|кефир/,'Яйца':/яйц|яич/,'Глютен':/пшениц|хлеб|макарон|мук|печенье|печеньк|овсян/,'Рыба':/рыб|минтай|лосос|семг|треск/,'Орехи':/орех|миндал|фундук|кешью|фисташ/,'Арахис':/арахис/,'Соя':/соя|соев/,'Кунжут':/кунжут|тахин/,'Морепродукты':/кревет|мидии|кальмар|краб/};return s.allergies.some(a=>terms[a]?.test(n))}
 function allowed(r){if(!r||!r.ingredients||typeof r.ingredients!=='object')return false;const keys=Object.keys(r.ingredients);if(!keys.length||keys.some(k=>!Object.hasOwn(food,k)||k.startsWith('extra_')||productExcluded(k)||customId(k)&&!customAllowed(k)||Object.hasOwn(wishFood,k)&&!wishSafe(k)))return false;if(s.allergies.some(a=>['Орехи','Арахис','Соя','Кунжут','Морепродукты'].includes(a))&&keys.some(k=>['bread','pasta','flour','oats','oil','cheese','yogurt','curd','fish','beans','chickpea','peas','kefir','millet'].includes(k)))return false;if(keys.some(k=>nameBlocked(food[k]?.[0]||k))||nameBlocked(r.name)||nameBlocked(r.method||''))return false;if(keys.some(k=>s.dislikes.includes(k)||customAllergenKeys().includes(k)||s.allergies.some(a=>(allergens[a]||[]).includes(k))))return false;if(s.diet==='Веганское'&&keys.some(k=>['egg','chicken','fish','turkey','pork','milk','curd','yogurt','cheese','kefir'].includes(k)))return false;if(s.diet==='Вегетарианское'&&keys.some(k=>['chicken','fish','turkey','pork'].includes(k)))return false;if(s.diet==='Без мяса'&&keys.some(k=>['chicken','turkey','pork'].includes(k)))return false;if(s.diet==='Низкоуглеводное'&&keys.some(k=>['oats','rice','buck','pasta','potato','flour','bread','banana','apple','millet','chickpea'].includes(k)))return false;if(r.equipment){if(!r.equipment.every(k=>s.equipment.includes(k)))return false}else if(!s.equipment.includes('Плита')&&r.time>5)return false;return true}
 function basket(plan=s.plan){let out=Object.create(null);for(const p of plan){const r=recipes[p.id];if(!r)continue;for(const [k,v] of Object.entries(r.ingredients))out[k]=(out[k]||0)+v*portions()}return Object.entries(out).filter(([k])=>food[k]&&!s.pantry.includes(k)).map(([k,qty])=>{const [name,rate,cat,pack,unit='г']=food[k];const product=selectedProduct(k),row=priceRow(k),size=row.package;const packs=Math.ceil(qty/size),buy=packs*size,cents=centsForPurchase(qty,row),price=cents===null?null:cents/100;return{k,name,qty,buy,unit,cat,price,cents,packs,product}})}
+// Keep purchase checks tied to a quantity, not merely an ingredient ID.
+function reconcilePurchaseChecks(rows,checked,previous){
+ const legacy=previous===undefined;
+ const amounts=Object.create(null),keys=[],wanted=new Set(Array.isArray(checked)?checked:[]);
+ for(const row of rows){
+  if(!wanted.has(row.k)||!Number.isFinite(row.buy)||row.buy<=0)continue;
+  const old=legacy?{buy:row.buy,unit:row.unit}:previous&&Object.hasOwn(previous,row.k)?previous[row.k]:null;
+  if(!old||old.unit!==row.unit||!Number.isFinite(old.buy)||old.buy<row.buy)continue;
+  keys.push(row.k);amounts[row.k]={buy:old.buy,unit:old.unit};
+ }
+ return {checked:keys,amounts};
+}
+function syncPurchaseChecks(rows=basket()){
+ const next=reconcilePurchaseChecks(rows,s.checked,s.checkedAmounts);
+ const changed=JSON.stringify(s.checked)!==JSON.stringify(next.checked)||JSON.stringify(s.checkedAmounts)!==JSON.stringify(next.amounts);
+ s.checked=next.checked;s.checkedAmounts=next.amounts;
+ if(changed)save();
+}
+function markPurchase(k,checked){
+ const rows=basket();syncPurchaseChecks(rows);
+ const row=rows.find(x=>x.k===k);if(!row)return;
+ if(checked){s.checked=[...new Set([...s.checked,k])];s.checkedAmounts[k]={buy:row.buy,unit:row.unit}}
+ else{s.checked=s.checked.filter(x=>x!==k);delete s.checkedAmounts[k]}
+ save();
+}
 const total=(p=s.plan)=>basket(p).reduce((a,b)=>a+(b.cents??0),0)/100;
 function preferenceScore(r){const keys=Object.keys(r.ingredients);let score=keys.filter(k=>s.likes.includes(k)||s.customLikes.some(n=>norm(food[k]?.[0])===norm(n))).length*45+keys.filter(k=>wishKeys().includes(k)).length*100;if(!s.children&&(['Набор мышечной массы','Спортивное питание','Восстановление после тренировок'].includes(s.goal)||s.diet==='Высокобелковое'))score+=keys.filter(k=>['egg','chicken','fish','curd','lentil','beans','yogurt'].includes(k)).length*12;if(s.diet==='Высокоуглеводное')score+=keys.filter(k=>['oats','rice','buck','potato','pasta','lentil','beans','apple','banana','bread'].includes(k)).length*12;if(['Без ограничений','Сбалансированное','Высокобелковое','Высокоуглеводное'].includes(s.diet)&&['Обед','Ужин'].includes(r.type)&&keys.some(k=>['chicken','fish'].includes(k)))score+=75;return score}
 // Broad plausibility guardrails: not dietary targets or medical limits.
@@ -131,5 +156,5 @@ for(let attempt=0;attempt<85;attempt++){
  if(score<bestScore){bestScore=score;best=plan}
 }
 if(!best)return Number.isFinite(lowest)?'Не удалось уложиться в '+money(s.budget)+'. Самый доступный найденный вариант — '+money(lowest)+'. Измените бюджет или состав покупок.':'Не удалось подобрать меню с этими ограничениями. Измените набор блюд или продуктов.';
-recipes.splice(builtinCount);s.plan=applyWishes(best);delete s.weeklyBackup;s.aiRecipes=recipes.slice(builtinCount);s.editingQuiz=false;s.source='local';s.aiNote='';s.checked=[];s.view=generationTab||'shopping';s.error='';save();if(!aiBusy)render();return null}
+recipes.splice(builtinCount);s.plan=applyWishes(best);delete s.weeklyBackup;s.aiRecipes=recipes.slice(builtinCount);s.editingQuiz=false;s.source='local';s.aiNote='';s.checked=[];s.checkedAmounts={};s.view=generationTab||'shopping';s.error='';save();if(!aiBusy)render();return null}
 

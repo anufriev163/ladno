@@ -161,7 +161,7 @@ function priceSources(b){const rows=b.filter(x=>priceMeta[x.k]&&!localQuote(x.k)
 function shopping(){
  const issue=s.plan.length&&auditPlan(s.plan);if(issue){reviewView('Покупки',issue);return}
  if(!s.plan.length){emptyView('Покупки','Здесь появится ваш список продуктов.');return}
- const b=basket(),cats=[...new Set(b.map(x=>x.cat))],done=b.filter(x=>s.checked.includes(x.k)).length;
+ const b=basket();syncPurchaseChecks(b);const cats=[...new Set(b.map(x=>x.cat))],done=b.filter(x=>s.checked.includes(x.k)).length;
  const cost=total(),unpriced=missingPrices(),overBudget=cost>s.budget;
  const referenced=b.filter(x=>priceStatus(x.k)==='reference').length,stale=b.filter(x=>priceStatus(x.k)==='stale').length,manual=b.filter(x=>priceStatus(x.k)==='manual').length,expired=b.filter(x=>localQuoteStatus(x.k)==='manual-expired').length;
  const freshValue=b.reduce((n,x)=>n+(priceStatus(x.k)==='reference'?(x.price||0):0),0),coverage=cost>0?Math.min(100,Math.round(freshValue/cost*100)):0;
