@@ -14,24 +14,21 @@ concurrency:
   group: ai-connectivity-smoke
   cancel-in-progress: false
 jobs:
+  offline:
+    if: github.ref == 'refs/heads/main' && inputs.deploy == true
+    permissions:
+      contents: read
+    uses: ./.github/workflows/offline-checks.yml
   smoke:
+    needs: offline
     if: github.ref == 'refs/heads/main' && inputs.deploy == true
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Require offline CI success for the exact release commit
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/offline-checks.yml/runs" -f head_sha="$GITHUB_SHA" -f status=success --jq '.workflow_runs | length' > "$RUNNER_TEMP/ladno-release-checks"
-          if ! grep -Eq '^[1-9][0-9]*$' "$RUNNER_TEMP/ladno-release-checks"; then
-            echo 'Release blocked: this exact commit has no successful offline CI run.'
-            exit 1
-          fi
-      - name: Verify reproducible build and regression suite
-        run: npm test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Deploy existing Cloudflare worker if credentials are configured
         id: deploy
         shell: bash

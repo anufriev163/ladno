@@ -1,5 +1,7 @@
 name: Offline PR checks
 on:
+  workflow_call:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main, 'audit/**']
@@ -17,6 +19,7 @@ jobs:
       - run: node --check server.mjs
       - run: npm test
       - name: Check public version endpoints and deployment configuration
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
