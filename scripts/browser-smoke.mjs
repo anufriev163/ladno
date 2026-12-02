@@ -53,6 +53,11 @@ try{
    assert.equal(await page.locator('.recipe-kicker span').count(),2);
    assert.ok(await page.locator('.recipe-method .steps li').count()>0);
    await width();await page.screenshot({path:screenshots+'/recipe.png',fullPage:true});
+   await page.getByRole('button',{name:'Назад',exact:true}).click();await heading('Меню на неделю');
+   const secondMeal=await page.locator('.meal-open').nth(1).locator('b').innerText();
+   await page.locator('.meal-open').nth(1).click();await heading(secondMeal);
+   await page.reload({waitUntil:'domcontentloaded'});await heading(secondMeal);
+   await page.getByRole('button',{name:'Назад',exact:true}).click();await heading('Меню на неделю');
    await page.locator('nav [data-val="shopping"]').click();await heading('Покупки');await width();
    assert.equal(await page.locator('.shopping-subtitle').count(),0);
    assert.match(await page.locator('.shopping-total .amount').innerText(),/^≈ /);
@@ -92,7 +97,11 @@ try{
    await width();
    await page.locator('nav [data-val="settings"]').click();await heading('настройки');
    await page.locator('[data-act="budget-edit"]').click();await heading('бюджет на продукты');
-   await page.locator('#budget-amount').fill('3200');await page.locator('[data-act="budget-save"]').click();await heading('настройки');
+   await page.locator('#budget-amount').fill('20001');await page.locator('[data-act="budget-save"]').click();
+   assert.equal(await page.locator('#budget-amount').getAttribute('aria-invalid'),'true');
+   assert.equal(await page.locator('#budget-error').isVisible(),true);
+   await page.locator('#budget-amount').fill('3200');assert.equal(await page.locator('#budget-amount').getAttribute('aria-invalid'),null);
+   await page.locator('[data-act="budget-save"]').click();await heading('настройки');
    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).budget),3200);
    await page.locator('nav [data-val="plan"]').click();await heading('Меню на неделю');await width();
    await page.locator('summary').filter({hasText:'разнообразие меню'}).click();
