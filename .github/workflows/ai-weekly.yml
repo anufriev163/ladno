@@ -1,10 +1,12 @@
 name: Full weekly AI acceptance
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ['AI connectivity smoke test']
-    branches: [main]
-    types: [completed]
+    inputs:
+      paid_acceptance:
+        description: 'Run paid synthetic weekly generation against production'
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -12,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   acceptance:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    if: github.ref == 'refs/heads/main' && inputs.paid_acceptance == true
     runs-on: ubuntu-latest
     timeout-minutes: 13
     steps:
@@ -41,6 +43,8 @@ jobs:
             const source=await readFile('worker.mjs','utf8');
             const expected=source.match(/version:'(cloudflare-v[0-9]+)'/)?.[1];
             report.expectedVersion=expected||null;
+            const smoke=JSON.parse(await readFile('diagnostics/ai-smoke-result.json','utf8'));
+            if(smoke.result!=='passed'||smoke.deployment!=='deployed'||smoke.version?.version!==expected||smoke.expectedVersion!==expected)throw Error('SMOKE_REQUIRED');
             if(!expected||server.version!==expected||(!server.capabilities?.includes('structured-recipe-steps')||!server.capabilities?.includes('durable-weekly-jobs')))throw Error('DEPLOYMENT_REQUIRED');
             const worker=new Function(source.slice(0,source.indexOf('const ORIGIN='))+'\nreturn {validInput,validateGenerated};')();
             const {adults,budget,diet,allergies,dislikes,equipment}=report.fixture;
