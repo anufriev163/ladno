@@ -1,0 +1,42 @@
+name: CI dependency audit
+on:
+  workflow_dispatch:
+  push:
+    branches: ['audit/**']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve pinned tooling without lifecycle scripts
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ladno-dependency-audit"
+          cd "$RUNNER_TEMP/ladno-dependency-audit"
+          printf '%s\n' '{"name":"ladno-ci-audit","version":"1.0.0","private":true}' > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --save-exact wrangler@4.44.0 playwright@1.57.0
+      - name: Audit resolved dependencies
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/ladno-dependency-audit"
+          set +e
+          npm audit --json --audit-level=high > npm-audit.json
+          status=$?
+          set -e
+          node "$GITHUB_WORKSPACE/scripts/dependency-audit.mjs" npm-audit.json
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit
+          path: |
+            ${{ runner.temp }}/ladno-dependency-audit/npm-audit.json
+            ${{ runner.temp }}/ladno-dependency-audit/package-lock.json
+          retention-days: 7
+          if-no-files-found: warn

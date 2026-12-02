@@ -119,3 +119,7 @@ The `Local staging runtime` workflow runs the unchanged Worker in Miniflare/work
 ### Browser-to-runtime E2E
 
 The staging workflow also runs Chromium in a mobile viewport against the unmodified frontend and Worker using a test-only request router. The browser exercises weekly setup, a signed session (synthetic Turnstile), a lost start response, page reload and resume, 21 meal slots, acknowledgement cleanup and persisted shopping checks. All browser requests are intercepted and Worker egress is limited to synthetic verification/provider responses. This does not exercise a live Turnstile widget, paid AI or a deployed Worker.
+
+### CI dependency audit
+
+The `CI dependency audit` workflow resolves the pinned Wrangler and Playwright test/deployment tooling in a temporary directory, with lifecycle scripts disabled. It saves the generated lockfile and npm audit JSON as short-lived artifacts, reports vulnerability counts, affected packages and proposed fix versions, and fails on high or critical findings (or audit failure). The app itself remains dependency-free. The report represents the audit resolution at that run, not an attestation of every other runner's installed transitive dependencies. Review findings before changing pinned tools; never run `npm audit fix --force` automatically.
