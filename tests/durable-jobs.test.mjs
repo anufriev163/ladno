@@ -8,7 +8,8 @@ const source=readFileSync(new URL('../worker.mjs',import.meta.url),'utf8');
 const {jobInput,jobPart,jobCost,mergeJobPart,validInput}=new Function(source.replaceAll('export class ','class ').replace('export default {','const worker={')+'\nreturn {jobInput,jobPart,jobCost,mergeJobPart,validInput};')();
 function memory(){
  const map=new Map();let alarm=null;
- const storage={get:async k=>structuredClone(map.get(k)),put:async(k,v)=>map.set(k,structuredClone(v)),delete:async k=>map.delete(k),deleteAll:async()=>map.clear(),setAlarm:async at=>{alarm=at},getAlarm:async()=>alarm,deleteAlarm:async()=>{alarm=null},transaction:async fn=>fn(storage)};
+ let tail=Promise.resolve();
+ const storage={get:async k=>structuredClone(map.get(k)),put:async(k,v)=>map.set(k,structuredClone(v)),delete:async k=>map.delete(k),deleteAll:async()=>map.clear(),setAlarm:async at=>{alarm=at},getAlarm:async()=>alarm,deleteAlarm:async()=>{alarm=null},transaction:fn=>{const task=tail.then(()=>fn(storage));tail=task.catch(()=>{});return task}};
  return storage;
 }
 function fixture(){
@@ -90,7 +91,7 @@ test('expired jobs are deleted without calling provider',async t=>{
  const calls=provider(t),storage=memory(),job=new MenuJob({storage},envWithQuota());
  await jobCall(job,'start',{payload:jobInput(fixture())});
  const j=await storage.get('job');j.expiresAt=Date.now()-1;await storage.put('job',j);
- await job.alarm();assert.equal(await storage.get('job'),undefined);assert.equal(await storage.getAlarm(),null);assert.equal(calls(),0);
+ await job.alarm();assert.equal(await storage.get('job'),undefined);assert.ok(await storage.getAlarm()>Date.now());assert.equal((await storage.get('starts')).count,1);assert.equal(calls(),0);
 });
 test('public job routes require signed session to start and hash the recovery token',async t=>{
  let upstream=0;
@@ -187,4 +188,34 @@ test('browser reattaches to a durable job after reload without another start',as
  assert.equal(starts,1);assert.equal(result.plan.length,21);assert.ok(result.cost<=4500);
  await reopened.ack(result.serverJobRef);
  assert.equal(keys.has('ladno-server-job-v1'),false);
+});
+
+test('concurrent starts allow only one job; cancel cannot reset daily start limit',async()=>{
+ const storage=memory(),job=new MenuJob({storage},envWithQuota()),payload=jobInput(fixture());
+ const tokens=Array.from({length:20},(_,i)=>(i+1).toString(16).padStart(64,'0'));
+ const results=await Promise.all(tokens.map(token=>jobCall(job,'start',{token,payload})));
+ assert.equal(results.filter(r=>r.status===202).length,1);assert.equal(results.filter(r=>r.status===409).length,19);
+ const winner=tokens[results.findIndex(r=>r.status===202)];
+ assert.equal((await jobCall(job,'cancel',{token:winner})).status,200);
+ await job.alarm();
+ assert.equal((await jobCall(job,'start',{token:winner,payload})).status,409);
+ for(const token of tokens.filter(t=>t!==winner).slice(0,4)){
+  assert.equal((await jobCall(job,'start',{token,payload})).status,202);
+  assert.equal((await jobCall(job,'cancel',{token})).status,200);
+  await job.alarm();
+ }
+ assert.equal((await jobCall(job,'start',{token:tokens.at(-1),payload})).status,429);
+});
+test('late provider response after cancellation cannot resurrect or overwrite replacement job',async t=>{
+ const storage=memory(),job=new MenuJob({storage},envWithQuota()),payload=jobInput(fixture());
+ let release,entered;const pending=new Promise(resolve=>{release=resolve}),started=new Promise(resolve=>{entered=resolve});
+ t.mock.method(globalThis,'fetch',async()=>{entered();await pending;return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]})});
+ await jobCall(job,'start',{payload});
+ const running=tick(job,storage);await started;
+ assert.equal((await jobCall(job,'cancel')).status,200);
+ assert.equal((await jobCall(job,'start',{token:otherToken,payload})).status,202);
+ // Simulate the alarm for the replacement firing while the old handler is busy.
+ await storage.deleteAlarm();await job.alarm();release();await running;
+ const current=await storage.get('job');
+ assert.equal(current.token,otherToken);assert.equal(current.next,0);assert.equal(current.status,'queued');assert.ok(await storage.getAlarm()>0);
 });
