@@ -20,7 +20,8 @@ try{
   const browser=await item.engine.launch({headless:true});
   try{
    const context=await browser.newContext({viewport:item.viewport,isMobile:!!item.mobile,hasTouch:!!item.mobile,deviceScaleFactor:item.mobile?2:1,locale:'ru-RU'});
-   await context.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
+   // Do not intercept same-origin navigations; WebKit's reload path is exercised normally.
+   await context.route(url=>url.origin!==base,route=>route.abort());
    const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));page.on('crash',()=>console.error('BROWSER CRASH: '+item.name));
    await page.addInitScript(s=>{if(!localStorage.getItem('ladno-v1'))localStorage.setItem('ladno-v1',JSON.stringify(s))},seed);
    const heading=async name=>{await page.getByRole('heading',{name,exact:true}).waitFor();};
@@ -34,7 +35,7 @@ try{
    await width();
    await page.locator('nav [data-val="shopping"]').click();await heading('Список покупок');await width();
    const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();assert.equal(await checkbox.isChecked(),true);
-   await page.reload();await heading('Список покупок');assert.equal(await checkbox.isChecked(),true);
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Список покупок');assert.equal(await checkbox.isChecked(),true);
    await page.locator('.local-price-editor summary').click();
    await page.locator('#local-price-city').fill('Самара');
    await page.locator('[data-act="price-scope"]').click();
@@ -45,7 +46,7 @@ try{
    await page.locator('.grocery').filter({has:page.locator('input[data-check="oats"]')}).getByText('своя цена').waitFor();
    const savedPrice=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).localPriceBook);
    assert.equal(savedPrice.city,'Самара');assert.equal(savedPrice.rows.oats.cents,12345);
-   await page.reload();await heading('Список покупок');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Список покупок');
    assert.equal(await checkbox.isChecked(),true);
    await page.locator('.grocery').filter({has:page.locator('input[data-check="oats"]')}).getByText('своя цена').waitFor();
    await width();
