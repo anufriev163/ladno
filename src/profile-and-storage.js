@@ -80,8 +80,27 @@ function wishSafe(k){if(!k||!food[k]||productExcluded(k)||customAllergenKeys().i
 function wishUsed(plan=s.plan,list=recipes){return new Set(plan.flatMap(p=>Object.keys(list[p.id]?.ingredients||{})))}
 function omittedWishes(plan=s.plan,list=recipes){const used=wishUsed(plan,list);return s.extras.filter(x=>x.enabled!==false&&!used.has(wishKey(x.name)))}
 function wishNotice(){const missing=omittedWishes();return missing.length?'<p class="small-note" role="note">не вошли в меню: '+missing.map(x=>{const k=wishKey(x.name);return esc(x.name)+' ('+(!k?'не удалось добавить':customId(k)&&!Object.hasOwn(expandedCatalog,k)?'продукт пока не проверен в каталоге':!allowed({name:food[k][0],ingredients:{[k]:1},time:0,equipment:[]})?'ограничения питания или исключённый продукт':customId(k)&&s.source==='ai'&&!s.customProductsSupported?'нужно обновление сервера':customId(k)&&s.source==='local'?'доступно только с ИИ':'не удалось включить с учётом бюджета и меню')+')'}).join(', ')+'.</p>':''}
-let storageWarned=false;
-const app=document.querySelector('#app'), money=n=>Number(n).toLocaleString('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:2})+' ₽', esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), save=()=>{try{localStorage.setItem('ladno-v1',JSON.stringify(s))}catch{if(!storageWarned){storageWarned=true;alert('не удалось сохранить данные на устройстве. не закрывайте страницу, пока не скопируете покупки.')}}}, portions=()=>s.adults+s.childDetails.reduce((n,x)=>n+(Number.isFinite(x.portion)?x.portion:1),0), slots=()=>s.days.length*s.meals.length;
+let storageUnsaved=false;
+function guardUnsavedStorage(event){if(storageUnsaved){event.preventDefault();event.returnValue=''}}
+function setStorageUnsaved(value){
+ if(storageUnsaved!==value){
+  storageUnsaved=value;
+  if(value)window.addEventListener?.('beforeunload',guardUnsavedStorage);
+  else window.removeEventListener?.('beforeunload',guardUnsavedStorage);
+ }
+ syncStorageNotice();
+}
+function syncStorageNotice(){
+ if(!app.querySelector)return;
+ const existing=app.querySelector('#storage-warning');
+ if(!storageUnsaved){existing?.remove();return}
+ if(existing)return;
+ const main=app.querySelector('main');if(!main)return;
+ const box=document.createElement('section');box.id='storage-warning';box.className='storage-warning';
+ box.innerHTML='<p role="alert">Изменения пока не сохранены на устройстве. Не закрывайте страницу. Проверьте доступность хранилища и повторите сохранение.</p><button type="button" class="secondary" data-act="storage-retry">Повторить сохранение</button>';
+ main.prepend(box);
+}
+const app=document.querySelector('#app'), money=n=>Number(n).toLocaleString('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:2})+' ₽', esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), save=()=>{try{localStorage.setItem('ladno-v1',JSON.stringify(s));setStorageUnsaved(false);return true}catch{setStorageUnsaved(true);return false}}, portions=()=>s.adults+s.childDetails.reduce((n,x)=>n+(Number.isFinite(x.portion)?x.portion:1),0), slots=()=>s.days.length*s.meals.length;
 const customAllergenKeys=()=>[...new Set(s.customAllergies.flatMap(x=>{const k=wishKey(x);return ['milk','curd','yogurt','cheese','kefir'].includes(k)?['milk','curd','yogurt','cheese','kefir']:k?[k]:[]}))];
 const allergens={'Молоко':['milk','curd','yogurt','cheese','kefir'],'Яйца':['egg'],'Глютен':['oats','flour','pasta','bread'],'Рыба':['fish'],'Орехи':[],'Арахис':[],'Соя':[],'Кунжут':[],'Морепродукты':[]};
 

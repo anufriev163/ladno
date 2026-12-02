@@ -85,6 +85,15 @@ try{
    assert.equal(await checkbox.getAttribute('data-smoke-identity'),'retained');assert.equal(await checkbox.evaluate(el=>el.closest('.grocery').classList.contains('done')),true);
    await checkbox.uncheck();assert.equal(await progress.getAttribute('value'),'0');assert.equal(await checkbox.getAttribute('data-smoke-identity'),'retained');await checkbox.check();
    assert.equal(await progress.getAttribute('value'),'1');
+   // Simulate storage failure, then recover without losing in-memory purchase state.
+   await page.evaluate(()=>{window.smokeSetItem=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='ladno-v1')throw new DOMException('Storage full','QuotaExceededError');return window.smokeSetItem.call(this,key,value)}});
+   await checkbox.uncheck();assert.equal(await checkbox.isChecked(),false);
+   const warning=page.locator('#storage-warning');assert.equal(await warning.isVisible(),true);
+   await page.locator('[data-act="storage-retry"]').click();assert.equal(await warning.isVisible(),true);
+   await checkbox.check();assert.equal(await warning.isVisible(),true);
+   await page.evaluate(()=>{Storage.prototype.setItem=window.smokeSetItem;delete window.smokeSetItem});
+   await page.locator('[data-act="storage-retry"]').click();assert.equal(await warning.count(),0);
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).checked.includes('oats')),true);
    await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');assert.equal(await checkbox.isChecked(),true);assert.equal(await progress.getAttribute('value'),'1');
    await page.locator('.local-price-editor summary').click();
    await page.locator('#local-price-city').fill('Самара');
