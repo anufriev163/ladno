@@ -1,9 +1,9 @@
 {
-  "checkedAt": "2026-11-26T15:33:19.347Z",
-  "runId": "45850188442",
-  "result": "passed",
+  "checkedAt": "2026-12-02T10:44:54.616Z",
+  "runId": "46864217937",
+  "result": "invalid_recipe",
   "deployment": "deployed",
-  "expectedVersion": "cloudflare-v7",
+  "expectedVersion": "cloudflare-v14",
   "publicProvider": {
     "status": 401,
     "ready": false,
@@ -21,7 +21,7 @@
     "cors": true,
     "ready": true,
     "api": 3,
-    "version": "cloudflare-v7"
+    "version": "cloudflare-v14"
   },
   "preflight": {
     "status": 204,
@@ -30,15 +30,15 @@
   "generation": {
     "status": 200,
     "cors": true,
-    "ms": 6323,
+    "ms": 54803,
     "code": null,
     "reason": null,
     "upstreamStatus": null,
     "stage": null,
     "model": "ds/deepseek-v4-flash",
-    "reasoning": "disabled",
-    "reasoningTokens": null,
+    "reasoning": null,
+    "reasoningTokens": 3770,
     "verifiedSteps": true,
-    "fixtureCost": 500
+    "fixtureCost": 425
   }
 }
