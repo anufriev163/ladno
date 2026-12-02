@@ -21,7 +21,7 @@ const nutritionHint={'Завтрак':450,'Обед':550,'Ужин':550,'Пер�
 function nutritionPenalty(r){const n=calcNutrition(r);if(!n)return 0;const target=nutritionHint[r.type]||0;return Math.max(0,target-n[0])*.65+(r.type==='Перекусы'?0:Math.max(0,15-n[1])*6)}
 function planNutritionPenalty(p){return p.reduce((a,x)=>a+nutritionPenalty(recipes[x.id]),0)}
 function nutritionLine(n){return n?'≈ '+Math.round(n[0])+' ккал · б '+Math.round(n[1])+' г · ж '+Math.round(n[2])+' г · у '+Math.round(n[3])+' г':''}
-function nutritionDetails(n){return '<details class="info-details"><summary>пищевая ценность</summary>'+(n?'<p>на одну условную взрослую порцию: '+nutritionLine(n)+'. расчёт по приблизительному составу продуктов, без учёта всех потерь при готовке.</p>':'<p>нет полного расчёта: для части ингредиентов отсутствуют данные.</p>')+'</details>'}
+function nutritionDetails(n){return '<details class="info-details"><summary>пищевая ценность</summary>'+(n?'<p>на взрослую порцию: '+nutritionLine(n)+'. без учёта всех потерь при готовке.</p>':'<p>нет полного расчёта: для части ингредиентов отсутствуют данные.</p>')+'</details>'}
 // Local educational estimate, not a diet prescription. Mifflin et al. 1990: PMID 2305711.
 // The sex-specific constants bracket two equation outputs; this is not a confidence interval.
 // Activity multipliers are approximate assumptions, not measured energy expenditure.
@@ -53,8 +53,8 @@ function menuNutrition(plan=s.plan){
 function menuNutritionMarkup(){
  const n=menuNutrition(),e=energyEstimate();
  return '<details class="info-details menu-nutrition"><summary>средняя пищевая ценность за день</summary>'+
- (n.average?'<p>в среднем за день по всему выбранному периоду, на одну условную взрослую порцию:</p><div class="nutrition-metrics">'+[['энергия',Math.round(n.average[0]),'ккал'],['белки',Math.round(n.average[1]),'г'],['жиры',Math.round(n.average[2]),'г'],['углеводы',Math.round(n.average[3]),'г']].map(([label,num,unit])=>'<div><small>'+label+'</small><b>≈ '+num+' '+unit+'</b></div>').join('')+'</div>':'<p>полный расчёт есть для '+n.known+' из '+n.days+' дней. среднее значение не рассчитано, поскольку отсутствуют данные по части блюд.</p>')+
- (e?estimateMarkup():'')+'<p class="small-note">учтены только блюда из меню, а не весь фактический рацион. пищевые значения приблизительны. порции и бюджет не изменяются автоматически.</p></details>';
+ (n.average?'<p>на взрослую порцию, в среднем по выбранным дням:</p><div class="nutrition-metrics">'+[['энергия',Math.round(n.average[0]),'ккал'],['белки',Math.round(n.average[1]),'г'],['жиры',Math.round(n.average[2]),'г'],['углеводы',Math.round(n.average[3]),'г']].map(([label,num,unit])=>'<div><small>'+label+'</small><b>≈ '+num+' '+unit+'</b></div>').join('')+'</div>':'<p>полный расчёт есть для '+n.known+' из '+n.days+' дней. среднее значение не рассчитано, поскольку отсутствуют данные по части блюд.</p>')+
+ (e?estimateMarkup():'')+'<p class="small-note">учтены только блюда меню. порции и бюджет не меняются автоматически.</p></details>';
 }
 function quantityLimits(){let n=Math.max(1,s.days.length);return Object.fromEntries(Object.keys(weeklyGuard).map(k=>[k,Math.max(servingGuard[k],Math.ceil(weeklyGuard[k]*n/7))]))}
 function portionIssue(r){

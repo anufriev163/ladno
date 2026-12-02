@@ -55,6 +55,8 @@ try{
    await width();await page.screenshot({path:screenshots+'/recipe.png',fullPage:true});
    await page.locator('nav [data-val="shopping"]').click();await heading('Покупки');await width();
    assert.equal(await page.locator('.shopping-subtitle').count(),0);
+   assert.match(await page.locator('.shopping-total .amount').innerText(),/^≈ /);
+   assert.equal(await page.locator('.shopping-summary .small-note').count(),0);
    assert.equal(await page.locator('nav [data-val="shopping"]').getAttribute('aria-current'),'page');
    assert.equal(await page.locator('nav [data-val="plan"]').isVisible(),true);
    assert.equal(await page.locator('.shopping-budget-row').getAttribute('data-act'),'budget-edit');

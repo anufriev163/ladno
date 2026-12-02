@@ -636,3 +636,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .shopping-summary .shopping-budget-row{width:100%;text-align:left;min-height:44px;padding:12px 0 2px;color:var(--ink);border-radius:0}
 .shopping-summary .shopping-budget-row .budget-chevron{margin-left:4px;color:var(--accent-ink);font-size:1.15rem;line-height:1}
 .shopping-summary .budget-note{margin-top:5px}
+
+/* Concise copy: maintain spacing after removal of redundant subtitles. */
+.plan-page .plan-heading{margin-bottom:20px}
+.data-help{margin:0 0 16px}
