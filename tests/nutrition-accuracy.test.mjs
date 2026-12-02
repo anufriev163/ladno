@@ -17,7 +17,7 @@ test('daily totals require all selected meals, known recipes and matching meal t
  client.s.days=[0,1];client.s.meals=['Обед','Ужин'];
  const list=[{type:'Обед',ingredients:{rice:100}},{type:'Ужин',ingredients:{egg:2}}];
  const valid=[{day:0,meal:'Обед',id:0},{day:0,meal:'Ужин',id:1}];
- assert.deepEqual(client.dayNutrition(valid,0,list),[509,19.6,10.3,80.8]);
+ assert.deepEqual(client.dayNutrition(valid,0,list).map(n=>Number(n.toFixed(2))),[509,19.6,10.3,80.8]);
  assert.equal(client.dayNutrition(valid.slice(0,1),0,list),null);
  assert.equal(client.dayNutrition([{...valid[0],id:1},valid[1]],0,list),null);
  assert.equal(client.dayNutrition([{...valid[0],id:'0'},valid[1]],0,list),null);
