@@ -149,15 +149,31 @@ function compactDailyCatalog(base,days,used){
  const rotated=[...optional.slice(start),...optional.slice(0,start)];
  return new Set([...essential,...rotated.slice(0,Math.max(0,42-essential.length))]);
 }
+// Compare substantive ingredients; a garnish should not make a duplicate appear unique.
+function varietyKeys(ingredients,catalog){
+ return Object.keys(ingredients).filter(id=>id!=='oil'&&id!=='user_01ne4xnv'&&id!=='user_01ca56fr'&&(!catalog||Object.hasOwn(catalog,id))).sort();
+}
 function recentCombinations(accepted,catalog,maxChars=190){
- const rows=[],seen=new Set();
+ const groups=new Map(),rows=[];
  for(const slot of [...accepted.plan].reverse()){
   const recipe=accepted.recipes[slot.id];if(!recipe)continue;
-  const keys=Object.keys(recipe.ingredients).filter(id=>id!=='oil'&&Object.hasOwn(catalog,id)).sort();
-  if(!keys.length)continue;
-  const row=slot.meal+': '+keys.join('+');if(seen.has(row))continue;
-  if([...rows,row].join('; ').length>maxChars)continue;
-  seen.add(row);rows.push(row);if(rows.length>=6)break;
+  const keys=varietyKeys(recipe.ingredients,catalog);if(!keys.length)continue;
+  if(!groups.has(slot.meal))groups.set(slot.meal,new Map());
+  const group=groups.get(slot.meal),row=slot.meal+': '+keys.join('+');
+  group.set(row,(group.get(row)||0)+1);
+ }
+ // Reserve one recent combination per meal type before filling with frequent repeats.
+ const queues=[...groups.values()].map(group=>{
+  const entries=[...group.entries()];
+  return [entries[0][0],...entries.slice(1).sort((a,b)=>b[1]-a[1]).map(([row])=>row)];
+ });
+ while(queues.some(q=>q.length)&&rows.length<6){
+  for(const queue of queues){
+   if(!queue.length)continue;
+   const row=queue.shift();
+   if([...rows,row].join('; ').length<=maxChars)rows.push(row);
+   if(rows.length>=6)break;
+  }
  }
  return rows.join('; ');
 }
@@ -183,8 +199,10 @@ function weeklyPartPayload(base,days,accepted,timeout,weeklyPackageBudget){
  const previousCost=accepted.plan.length?decodeAI(accepted,base.catalog,[...new Set(accepted.plan.map(x=>x.day))],false).cost:0;
  const budgetLeft=Math.max(0,Math.round((p.budget-previousCost)*100)/100);
  const target=Math.floor(budgetLeft*days.length/Math.max(days.length,p.days.length-new Set(accepted.plan.map(x=>x.day)).size));
- const history=recentCombinations(accepted,base.catalog);
- const correction='Только день '+days.join(', ')+'. Ориентир новых покупок '+target+' ₽, доступно всего '+budgetLeft+' ₽. Используй остатки упаковок.'+(history?' Избегай повторения сочетаний, если бюджет позволяет: '+history:'');
+ const prefix='Только день '+days.join(', ')+'. Ориентир новых покупок '+target+' ₽, доступно всего '+budgetLeft+' ₽. Используй остатки упаковок.';
+ const hint=' Избегай повторения сочетаний, если бюджет позволяет: ';
+ const history=p.style==='Разнообразие'?recentCombinations(accepted,base.catalog,Math.min(190,Math.max(0,500-prefix.length-hint.length))):'';
+ const correction=prefix+(history?hint+history:'');
  return {...base,catalog,correction,requestId:requestId(),timeoutMs:Math.max(1000,Math.min(100000,timeout-2500)),profile:{...p,days,quantityLimits,dailyQuantityLimits,servingQuantityLimits,pantry:p.pantry.filter(id=>Object.hasOwn(catalog,id)),dislikes:p.dislikes.filter(id=>Object.hasOwn(catalog,id)),...(weeklyPackageBudget?{budget:budgetLeft,packageRemainders}:{})}};
 }
 function combineWeeklyPart(accepted,raw,payload,base){

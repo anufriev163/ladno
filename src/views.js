@@ -124,7 +124,7 @@ function menuVariety(plan,list=recipes){
  const counts=new Map();
  for(const slot of plan){
   const r=list[slot.id];if(!r)continue;
-  const keys=Object.keys(r.ingredients).filter(id=>id!=='oil').sort();
+  const keys=varietyKeys(r.ingredients);
   const key=slot.meal+'|'+keys.join('+');counts.set(key,(counts.get(key)||0)+1);
  }
  const total=[...counts.values()].reduce((a,b)=>a+b,0);
@@ -133,7 +133,7 @@ function menuVariety(plan,list=recipes){
 function menuVarietyMarkup(){
  const v=menuVariety(s.plan);
  if(s.days.length<2||!v.total)return '';
- return '<details class="info-details"><summary>разнообразие меню</summary><p>'+v.unique+' из '+v.total+' приёмов пищи имеют разные сочетания продуктов в рамках своего типа.'+(v.repeated?' Повторных сочетаний: '+v.repeated+'.':'')+' Разнообразие зависит от бюджета и ограничений.</p></details>';
+ return '<details class="info-details"><summary>разнообразие меню</summary><p>'+v.unique+' из '+v.total+' приёмов пищи имеют разные сочетания продуктов в рамках своего типа.'+(v.repeated?' Повторных сочетаний: '+v.repeated+'.':'')+' Масло, чеснок и лимон не считаются отдельными сочетаниями. Разнообразие зависит от бюджета и ограничений.</p></details>';
 }
 function mealCountLabel(n){const last=n%10,teens=n%100>=11&&n%100<=14;return !teens&&last===1?'приём пищи':!teens&&last>=2&&last<=4?'приёма пищи':'приёмов пищи'}
 function selectedMenuDay(){const days=[...s.days].sort((a,b)=>a-b);return days.includes(s.menuDay)?s.menuDay:days[0]}

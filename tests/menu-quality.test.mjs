@@ -76,3 +76,18 @@ test('auxiliary ingredients alone are not accepted as a meal',()=>{
  assert.equal(evaluate({flour:50,oil:5}).reason,'RECIPE_COMPOSITION');
  assert.ok(evaluate({rice:80,flour:10,oil:5}).result);
 });
+
+test('history covers meal types before adding more repeats and ignores garnishes',()=>{
+ const c={rice:{},milk:{},oil:{},user_01ne4xnv:{},user_01ca56fr:{},apple:{},banana:{}};
+ const prior={recipes:[{ingredients:{milk:150}},{ingredients:{rice:80}},{ingredients:{apple:100}},{ingredients:{banana:100}},{ingredients:{rice:80,user_01ne4xnv:3,user_01ca56fr:10,oil:5}}],plan:[{day:0,meal:'Завтрак',id:0},{day:0,meal:'Обед',id:1},{day:1,meal:'Ужин',id:2},{day:2,meal:'Ужин',id:3},{day:2,meal:'Обед',id:4}]};
+ const expected='Обед: rice; Ужин: banana; Завтрак: milk; Ужин: apple';
+ assert.equal(serverHistory(prior,c),expected);
+ assert.equal(client.recentCombinations(prior,c),expected);
+ assert.deepEqual(client.menuVariety(prior.plan,prior.recipes),{total:5,unique:4,repeated:1});
+ assert.equal(serverHistory(prior,c,0),'');
+});
+test('quick cooking preference does not impose variety guidance',()=>{
+ const base=fixture();base.profile={...base.profile,days:[0,1],style:'Быстро и просто',quantityLimits:{rice:240,oil:40,milk:400}};
+ const prior={recipes:[{ingredients:{rice:80}}],plan:[{day:0,meal:'Обед',id:0}]};
+ assert.ok(!jobPart(base,prior,1,'test-request-0002').payload.correction.includes('Обед: rice'));
+});

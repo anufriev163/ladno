@@ -395,15 +395,31 @@ function jobCost(base,result){
  return {cost:cost/100,unknown};
 }
 // Include bounded, canonical ingredient combinations rather than untrusted model names.
+// Compare substantive ingredients; a garnish should not make a duplicate appear unique.
+function varietyKeys(ingredients,catalog){
+ return Object.keys(ingredients).filter(id=>id!=='oil'&&id!=='user_01ne4xnv'&&id!=='user_01ca56fr'&&(!catalog||Object.hasOwn(catalog,id))).sort();
+}
 function recentCombinations(accepted,catalog,maxChars=190){
- const rows=[],seen=new Set();
+ const groups=new Map(),rows=[];
  for(const slot of [...accepted.plan].reverse()){
   const recipe=accepted.recipes[slot.id];if(!recipe)continue;
-  const keys=Object.keys(recipe.ingredients).filter(id=>id!=='oil'&&Object.hasOwn(catalog,id)).sort();
-  if(!keys.length)continue;
-  const row=slot.meal+': '+keys.join('+');if(seen.has(row))continue;
-  if([...rows,row].join('; ').length>maxChars)continue;
-  seen.add(row);rows.push(row);if(rows.length>=6)break;
+  const keys=varietyKeys(recipe.ingredients,catalog);if(!keys.length)continue;
+  if(!groups.has(slot.meal))groups.set(slot.meal,new Map());
+  const group=groups.get(slot.meal),row=slot.meal+': '+keys.join('+');
+  group.set(row,(group.get(row)||0)+1);
+ }
+ // Reserve one recent combination per meal type before filling with frequent repeats.
+ const queues=[...groups.values()].map(group=>{
+  const entries=[...group.entries()];
+  return [entries[0][0],...entries.slice(1).sort((a,b)=>b[1]-a[1]).map(([row])=>row)];
+ });
+ while(queues.some(q=>q.length)&&rows.length<6){
+  for(const queue of queues){
+   if(!queue.length)continue;
+   const row=queue.shift();
+   if([...rows,row].join('; ').length<=maxChars)rows.push(row);
+   if(rows.length>=6)break;
+  }
  }
  return rows.join('; ');
 }
@@ -427,8 +443,10 @@ function jobPart(base,accepted,next,requestId,correction=''){
  const animalTarget=['Без ограничений','Сбалансированное','Высокобелковое','Высокоуглеводное'].includes(p.diet)&&p.days.length>=4&&p.meals.some(m=>['Обед','Ужин'].includes(m))&&p.equipment.some(e=>e!=='Блендер')&&Object.keys(base.catalog).some(id=>animalIds.has(id))?Math.ceil(p.days.length/2):0;
  const animalCount=accepted.plan.filter(x=>Object.keys(accepted.recipes[x.id].ingredients).some(id=>animalIds.has(id))).length;
  const needAnimal=animalCount<Math.ceil((next+1)*animalTarget/p.days.length)&&Object.keys(catalog).some(id=>animalIds.has(id));
- const history=recentCombinations(accepted,base.catalog);
- const prompt='Только день '+day+'. Ориентир новых покупок '+target+' ₽, доступно всего '+budgetLeft+' ₽. Используй остатки упаковок. '+(needAnimal?'Включи мясо или рыбу. ':'')+correction+(history?' Избегай повторения этих сочетаний, если бюджет позволяет: '+history:'');
+ const prefix='Только день '+day+'. Ориентир новых покупок '+target+' ₽, доступно всего '+budgetLeft+' ₽. Используй остатки упаковок. '+(needAnimal?'Включи мясо или рыбу. ':'')+correction;
+ const hint=' Избегай повторения этих сочетаний, если бюджет позволяет: ';
+ const history=p.style==='Разнообразие'?recentCombinations(accepted,base.catalog,Math.min(190,Math.max(0,500-prefix.length-hint.length))):'';
+ const prompt=prefix+(history?hint+history:'');
  const payload={...base,catalog,requestId,timeoutMs:92500,correction:prompt.slice(0,500),profile:{...p,days:[day],budget:budgetLeft,quantityLimits,dailyQuantityLimits,servingQuantityLimits,packageRemainders,pantry:p.pantry.filter(id=>Object.hasOwn(catalog,id)),dislikes:p.dislikes.filter(id=>Object.hasOwn(catalog,id))}};
  return {payload,needAnimal};
 }
