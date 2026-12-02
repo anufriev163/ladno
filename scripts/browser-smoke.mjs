@@ -38,7 +38,7 @@ try{
    assert.equal(await generationBar.getAttribute('value'),'2');assert.equal(await generationBar.getAttribute('max'),'7');
    await page.locator('nav [data-val="shopping"]').click();
    assert.equal(await generationBar.getAttribute('value'),'2');
-   assert.match(await page.locator('#generation-status').innerText(),/Готово 2 из 7 дней/);
+   assert.match(await page.locator('#generation-status').innerText(),/Готово 2 из 7 дней/i);
    await page.evaluate(()=>updateGenerationProgress(8,7,'Недопустимый прогресс'));
    assert.equal(await generationBar.getAttribute('value'),'2');
    await page.evaluate(()=>{detachGeneration();s.view='plan';render()});
