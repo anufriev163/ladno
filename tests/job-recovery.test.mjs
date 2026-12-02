@@ -35,3 +35,10 @@ test('changed profile or backend preserves previous recovery reference',()=>{
  assert.doesNotThrow(()=>requireCurrentJob(ref,'a','b'));
  const c=new AbortController();c.abort();assert.throws(()=>requireCurrentJob(null,'a','b',c.signal),/отменена/);
 });
+
+test('detaching local polling aborts only the local controller, not the server job',()=>{
+ let calls=0;const controller=new AbortController();
+ const harness=new Function('controller','onCancel', 'let generationStatusTimer=null,generationToken=1,generationController=controller,aiBusy=true,generationTab="plan",generationError="",generationProgress="",serverJob={token:"saved"};function cancelServerJob(){onCancel()}function clearWeeklyResume(){}'+src.slice(src.indexOf('function cancelGeneration(){'),src.indexOf('function requestId(){'))+';return {detachGeneration,cancelGeneration,state:()=>({generationToken,aiBusy,serverJob})};')(controller,()=>calls++);
+ harness.detachGeneration();assert.equal(controller.signal.aborted,true);assert.equal(calls,0);assert.deepEqual(harness.state(),{generationToken:2,aiBusy:false,serverJob:{token:'saved'}});
+ harness.cancelGeneration();assert.equal(calls,1);
+});
