@@ -101,3 +101,5 @@ The UTC reset clears only the daily spending counter, retaining unexpired active
 ### API input and polling security
 
 Job status requests (including unknown recovery tokens) now use an independent quota of 60 per IP and 600 globally per minute. Cancellation and acknowledgement remain available even if polling is throttled. Session verification requires application/json and rejects oversized and malformed UTF-8 bodies before calling Turnstile. These auxiliary limits do not consume the AI quota. GitHub Pages shares an origin across repositories under the account, so localStorage is not isolated from other same-origin applications; a dedicated origin is recommended before broader deployment. No credentials were changed.
+
+External product suggestions are now requested only by an explicit search button. Typing in the local product search does not automatically transmit the text to Open Food Facts. The search interface describes the disclosure before the user chooses the external lookup.
