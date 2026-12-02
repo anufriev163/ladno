@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import worker,{MenuQuota} from '../worker.mjs';
 const origin='https://anufriev163.github.io';
 const source=readFileSync(new URL('../worker.mjs',import.meta.url),'utf8');
-const {validInput,validateGenerated,excludedIngredients,ids,expandedCatalog}=new Function(source.slice(0,source.indexOf('const ORIGIN='))+'\nreturn {validInput,validateGenerated,excludedIngredients,ids,expandedCatalog};')();
+const {validInput,validateGenerated,excludedIngredients,ids,expandedCatalog,providerBody}=new Function(source.slice(0,source.indexOf('const ORIGIN='))+'\nreturn {validInput,validateGenerated,excludedIngredients,ids,expandedCatalog,providerBody};')();
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const cap={mode:'generate',base:'https://test.example',foodIds:new Set([...ids,...Object.keys(expandedCatalog)]),customProducts:true,zeroBudget:true,weeklyPackageBudget:true,recipeSteps:true};
@@ -96,4 +96,20 @@ test('Turnstile verification is required; signed sessions are IP-bound and diagn
  assert.equal((await request('/api/menu',data,{'X-Menu-Test-Key':'wrong'})).status,403);
  assert.equal((await request('/api/menu',data,{'X-Menu-Test-Key':env.MENU_TEST_KEY})).status,200);
  assert.deepEqual(namespaces,['aux-session','global','diagnostic']);assert.equal(upstream,2);
+});
+
+test('Haiku 5.5 provider request preserves bounded JSON generation and disables thinking',()=>{
+ const data=fixture();
+ const body=providerBody(data,data.profile,data.catalog,[]);
+ assert.equal(body.model,'claude-haiku-5-5');
+ assert.deepEqual(body.thinking,{type:'disabled'});
+ assert.equal(Object.hasOwn(body,'reasoning_effort'),false);
+ assert.deepEqual(body.response_format,{type:'json_object'});
+ assert.equal(body.stream,false);
+ assert.equal(body.max_tokens,1600);
+ const input=JSON.parse(body.messages[1].content);
+ assert.equal(input.catalog.rice.maxPerMeal,120);
+ assert.equal(input.catalog.rice.maxPerDay,120);
+ assert.equal(body.messages[0].role,'system');
+ assert.match(body.messages[0].content,/JSON/);
 });

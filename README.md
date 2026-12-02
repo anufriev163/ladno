@@ -77,3 +77,7 @@ Production smoke now requires a successful Offline PR checks workflow for the ex
 - [ ] Manual deployment smoke with `deploy: true`, then weekly acceptance with `paid_acceptance: true`.
 - [ ] Retire the obsolete Railway AI endpoint after the protected backend passes.
 - [ ] Verify on physical iOS/Android devices, monitor provider spend and errors, and document remaining limitations (manual local prices, no account sync).
+
+## v15: Haiku 5.5 provider switch
+
+The production candidate requests `claude-haiku-5-5` through the existing AnyModel endpoint, with `thinking: {type: 'disabled'}` and bounded JSON output. DeepSeek-specific `reasoning_effort: 'none'` is omitted. Recipe, diet, quota and budget validation are unchanged. The smoke and weekly acceptance workflows require the v15 release and the new requested model; the smoke still rejects observed reasoning. No successful live Haiku request or deployment is assumed until the diagnostic report confirms it.

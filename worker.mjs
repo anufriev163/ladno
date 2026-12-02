@@ -57,7 +57,7 @@ function providerBody(data,profile,catalog,candidates){
   const {quantityLimits,dailyQuantityLimits,servingQuantityLimits,packageRemainders,...summary}=profile;
   profile=summary;
  }
- return {model:'ds/deepseek-v4-flash',thinking:{type:'disabled'},reasoning_effort:'none',response_format:{type:'json_object'},messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify({profile,catalog,...(generate?{}:{candidates}),correction:String(data.correction||'').slice(0,500)})}],max_tokens:generate?Math.min(10000,Math.max(1600,1000+500*slots)):2000,stream:false};
+ return {model:'claude-haiku-5-5',thinking:{type:'disabled'},response_format:{type:'json_object'},messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify({profile,catalog,...(generate?{}:{candidates}),correction:String(data.correction||'').slice(0,500)})}],max_tokens:generate?Math.min(10000,Math.max(1600,1000+500*slots)):2000,stream:false};
 }
 const customId=k=>typeof k==='string'&&/^user_[a-z0-9]{8,24}$/.test(k);
 const knownId=k=>ids.has(k)||Object.hasOwn(expandedCatalog,k);
@@ -566,7 +566,7 @@ export default {
   }
   const session=sessionConfig(env);
   const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v14',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v15',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==ORIGIN)return send({error:'Origin required'},403);
    if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);

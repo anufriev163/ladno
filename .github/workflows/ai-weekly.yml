@@ -44,7 +44,7 @@ jobs:
             const expected=source.match(/version:'(cloudflare-v[0-9]+)'/)?.[1];
             report.expectedVersion=expected||null;
             const smoke=JSON.parse(await readFile('diagnostics/ai-smoke-result.json','utf8'));
-            if(smoke.result!=='passed'||smoke.deployment!=='deployed'||smoke.version?.version!==expected||smoke.expectedVersion!==expected)throw Error('SMOKE_REQUIRED');
+            if(smoke.result!=='passed'||smoke.deployment!=='deployed'||smoke.version?.version!==expected||smoke.expectedVersion!==expected||smoke.generation?.model!=='claude-haiku-5-5')throw Error('SMOKE_REQUIRED');
             if(!expected||server.version!==expected||(!server.capabilities?.includes('structured-recipe-steps')||!server.capabilities?.includes('durable-weekly-jobs')))throw Error('DEPLOYMENT_REQUIRED');
             const worker=new Function(source.slice(0,source.indexOf('const ORIGIN='))+'\nreturn {validInput,validateGenerated};')();
             const {adults,budget,diet,allergies,dislikes,equipment}=report.fixture;

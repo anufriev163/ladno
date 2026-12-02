@@ -129,7 +129,7 @@ jobs:
                   let cost=0,valid=Array.isArray(raw?.plan)&&raw.plan.length===1&&x.day===0&&x.meal==='Обед'&&Number.isInteger(x.id)&&recipe?.type==='Обед'&&typeof recipe?.name==='string'&&typeof recipe?.method==='string'&&recipe?.ingredients&&Array.isArray(recipe.equipment)&&recipe.equipment.every(e=>req.profile.equipment.includes(e));
                   if(valid){const entries=Object.entries(recipe.ingredients);valid=entries.length>0&&entries.every(([id,n])=>{if(!Object.hasOwn(catalog,id)||!Number.isInteger(n)||n<1||n>limits[id])return false;const f=catalog[id];cost+=Math.ceil(n/f.package)*f.package*f.price/1000;return true})&&cost<=1500}
                   const generation=r.data.generation;
-                  report.generation.model=generation?.model==='ds/deepseek-v4-flash'?generation.model:null;
+                  report.generation.model=generation?.model==='claude-haiku-5-5'?generation.model:null;
                   report.generation.reasoning=['disabled','returned'].includes(generation?.reasoning)?generation.reasoning:null;
                   report.generation.reasoningTokens=Number.isSafeInteger(generation?.reasoningTokens)?generation.reasoningTokens:null;
                   report.generation.verifiedSteps=recipe?.verifiedSteps===true&&Array.isArray(recipe?.steps)&&recipe.steps.length>0;
