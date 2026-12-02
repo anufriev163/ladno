@@ -1,5 +1,6 @@
 // Real browser smoke test; all network except the local static app is blocked.
 import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
 import {chromium,webkit} from 'playwright';
 import {createServer} from '../server.mjs';
 
@@ -29,11 +30,20 @@ try{
    await page.goto(base+'/');
    await heading('Меню на неделю');await width();
    assert.equal(await page.locator('.meal-open').count(),2);
+   assert.equal(await page.locator('.plan-page .day-section').count(),2);
+   assert.equal(await page.locator('.plan-page .day-meals').count(),2);
+   const disclosure=page.locator('.plan-insights summary').first();
+   assert.equal(await disclosure.evaluate(el=>getComputedStyle(el).listStyleType),'none');
+   await disclosure.focus();await disclosure.press('Enter');
+   assert.equal(await disclosure.evaluate(el=>el.parentElement.open),true);
+   await disclosure.press('Enter');assert.equal(await disclosure.evaluate(el=>el.parentElement.open),false);
+   const screenshots='artifacts/ui/'+item.name.toLowerCase().replaceAll(' ','-');
+   await mkdir(screenshots,{recursive:true});await page.screenshot({path:screenshots+'/menu.png',fullPage:true});
    await page.locator('.meal-open').first().click();await heading('Овсянка с бананом');
    await page.getByRole('heading',{name:'Ингредиенты',exact:true}).waitFor();
    await page.getByRole('heading',{name:'Приготовление',exact:true}).waitFor();
-   await width();
-   await page.locator('nav [data-val="shopping"]').click();await heading('Список покупок');await width();
+   await width();await page.screenshot({path:screenshots+'/recipe.png',fullPage:true});
+   await page.locator('nav [data-val="shopping"]').click();await heading('Список покупок');await width();await page.screenshot({path:screenshots+'/shopping.png',fullPage:true});
    const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();assert.equal(await checkbox.isChecked(),true);
    await page.reload({waitUntil:'domcontentloaded'});await heading('Список покупок');assert.equal(await checkbox.isChecked(),true);
    await page.locator('.local-price-editor summary').click();

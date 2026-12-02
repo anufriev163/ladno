@@ -40,3 +40,10 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.57.0
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: node scripts/browser-smoke.mjs "${{ matrix.filter }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-preview-${{ matrix.browser }}
+          path: artifacts/ui/
+          if-no-files-found: ignore
+          retention-days: 7
