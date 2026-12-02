@@ -1019,12 +1019,32 @@ Object.assign(servingGuard,{turkey:250,pork:220,chickpea:200,peas:200,kefir:350,
 function syncCustomGuards(){for(const x of s.customFoods){servingGuard[x.id]=200;dailyGuard[x.id]=300;weeklyGuard[x.id]=1400}for(const [k,x] of Object.entries(expandedCatalog)){servingGuard[k]=x.limits.serving;dailyGuard[k]=x.limits.daily;weeklyGuard[k]=x.limits.weekly}}
 syncCustomGuards();
 const nutritionData={"oats":[379,13,6.5,68],"rice":[365,7,0.7,80],"buck":[343,13,3.4,72],"pasta":[371,13,1.5,75],"potato":[77,2,0.1,17],"carrot":[41,0.9,0.2,10],"onion":[40,1.1,0.1,9],"tomato":[18,0.9,0.2,4],"cucumber":[15,0.7,0.1,4],"cabbage":[25,1.3,0.1,6],"apple":[52,0.3,0.2,14],"banana":[89,1.1,0.3,23],"berries":[50,0.7,0.4,12],"egg":[72,6.3,4.8,0.4],"chicken":[120,22.5,2.6,0],"fish":[92,19,1,0],"milk":[52,3.2,2.5,4.7],"curd":[121,17,5,3],"yogurt":[63,3.5,2.5,6],"cheese":[350,25,27,2],"oil":[828,0,92,0],"flour":[364,10,1,76],"lentil":[352,24.6,1.1,63.4],"beans":[127,8.7,0.5,23],"bread":[250,8,3,48],"mushroom":[22,3.1,0.3,3.3],"broccoli":[34,2.8,0.4,7],"cookie":[450,6,15,72],"chocolate":[540,6,32,58],"strawberry":[32,0.7,0.3,8],"turkey":[114,23.7,1.5,0],"pork":[143,21,6,0],"chickpea":[164,8.9,2.6,27],"peas":[81,5.4,0.4,14],"kefir":[53,3,2.5,4.8],"beet":[43,1.6,0.2,10],"orange":[47,0.9,0.1,12],"millet":[378,11,4.2,73],"user_017ukexs":[342,12.29,1.33,75.87],"user_00vnvry0":[368,14.1,6.1,64.2],"user_01jjbohh":[376,12.76,0.64,77.43]}; // USDA FoodData Central, dry bulgur, quinoa and couscous; generic values per 100 g.
-function calcNutrition(r){const a=[0,0,0,0];if(!r||!r.ingredients||!Object.keys(r.ingredients).length)return null;for(const [k,v] of Object.entries(r.ingredients)){const n=nutritionData[k];if(!n)return null;const factor=k==='egg'?v:v/100;for(let i=0;i<4;i++)a[i]+=n[i]*factor}return a}function dayNutrition(plan,day,list=recipes){const a=[0,0,0,0],entries=plan.filter(x=>x.day===day);if(entries.length!==s.meals.length||new Set(entries.map(x=>x.meal)).size!==s.meals.length||entries.some(x=>!s.meals.includes(x.meal)))return null;for(const p of entries){const n=calcNutrition(list[p.id]);if(!n)return null;for(let i=0;i<4;i++)a[i]+=n[i]}return a}
+function calcNutrition(r){
+ const a=[0,0,0,0],ingredients=r?.ingredients;
+ if(!ingredients||typeof ingredients!=='object'||Array.isArray(ingredients)||!Object.keys(ingredients).length)return null;
+ for(const [k,v] of Object.entries(ingredients)){
+  if(!Object.hasOwn(nutritionData,k)||!Number.isFinite(v)||v<=0||v>(servingGuard[k]??300)||k==='egg'&&!Number.isInteger(v))return null;
+  const n=nutritionData[k],factor=k==='egg'?v:v/100;
+  for(let i=0;i<4;i++)a[i]+=n[i]*factor;
+ }
+ return a.every(Number.isFinite)?a:null;
+}
+function dayNutrition(plan,day,list=recipes){
+ if(!Array.isArray(plan)||!s.meals.length||!s.days.includes(day))return null;
+ const a=[0,0,0,0],entries=plan.filter(x=>x?.day===day);
+ if(entries.length!==s.meals.length||new Set(entries.map(x=>x.meal)).size!==s.meals.length||entries.some(x=>!s.meals.includes(x.meal)))return null;
+ for(const p of entries){
+  if(!Number.isInteger(p.id)||p.id<0||list[p.id]?.type!==p.meal)return null;
+  const n=calcNutrition(list[p.id]);if(!n)return null;
+  for(let i=0;i<4;i++)a[i]+=n[i];
+ }
+ return a;
+}
 const nutritionHint={'Завтрак':450,'Обед':550,'Ужин':550,'Перекусы':180};
 function nutritionPenalty(r){const n=calcNutrition(r);if(!n)return 0;const target=nutritionHint[r.type]||0;return Math.max(0,target-n[0])*.65+(r.type==='Перекусы'?0:Math.max(0,15-n[1])*6)}
 function planNutritionPenalty(p){return p.reduce((a,x)=>a+nutritionPenalty(recipes[x.id]),0)}
 function nutritionLine(n){return n?'≈ '+Math.round(n[0])+' ккал · б '+Math.round(n[1])+' г · ж '+Math.round(n[2])+' г · у '+Math.round(n[3])+' г':''}
-function nutritionDetails(n){return '<details class="info-details"><summary>пищевая ценность</summary>'+(n?'<p>на взрослую порцию: '+nutritionLine(n)+'. без учёта всех потерь при готовке.</p>':'<p>нет полного расчёта: для части ингредиентов отсутствуют данные.</p>')+'</details>'}
+function nutritionDetails(n){return '<details class="info-details"><summary>пищевая ценность</summary>'+(n?'<p>на взрослую порцию: '+nutritionLine(n)+'. без учёта всех потерь при готовке.</p>':'<p>нет полного расчёта: отсутствуют данные по ингредиентам или некорректны количества.</p>')+'</details>'}
 // Local educational estimate, not a diet prescription. Mifflin et al. 1990: PMID 2305711.
 // The sex-specific constants bracket two equation outputs; this is not a confidence interval.
 // Activity multipliers are approximate assumptions, not measured energy expenditure.
@@ -1055,9 +1075,9 @@ function menuNutrition(plan=s.plan){
 }
 function menuNutritionMarkup(){
  const n=menuNutrition(),e=energyEstimate();
- return '<details class="info-details menu-nutrition"><summary>средняя пищевая ценность за день</summary>'+
- (n.average?'<p>на взрослую порцию, в среднем по выбранным дням:</p><div class="nutrition-metrics">'+[['энергия',Math.round(n.average[0]),'ккал'],['белки',Math.round(n.average[1]),'г'],['жиры',Math.round(n.average[2]),'г'],['углеводы',Math.round(n.average[3]),'г']].map(([label,num,unit])=>'<div><small>'+label+'</small><b>≈ '+num+' '+unit+'</b></div>').join('')+'</div>':'<p>полный расчёт есть для '+n.known+' из '+n.days+' дней. среднее значение не рассчитано, поскольку отсутствуют данные по части блюд.</p>')+
- (e?estimateMarkup():'')+'<p class="small-note">учтены только блюда меню. порции и бюджет не меняются автоматически.</p></details>';
+ return '<details class="info-details menu-nutrition"><summary>средняя пищевая ценность выбранных блюд</summary>'+
+ (n.average?'<p>на взрослую условную порцию, в среднем по выбранным дням:</p><div class="nutrition-metrics">'+[['энергия',Math.round(n.average[0]),'ккал'],['белки',Math.round(n.average[1]),'г'],['жиры',Math.round(n.average[2]),'г'],['углеводы',Math.round(n.average[3]),'г']].map(([label,num,unit])=>'<div><small>'+label+'</small><b>≈ '+num+' '+unit+'</b></div>').join('')+'</div>':'<p>полный расчёт есть для '+n.known+' из '+n.days+' дней. среднее значение не рассчитано, поскольку отсутствуют данные по части блюд.</p>')+
+ (e?estimateMarkup():'')+'<p class="small-note">учтены только выбранные приёмы пищи, без остальных продуктов и напитков. КБЖУ не оценивает витамины, минералы и полноценность рациона. значения приблизительные; порции и бюджет не меняются автоматически.</p></details>';
 }
 function quantityLimits(){let n=Math.max(1,s.days.length);return Object.fromEntries(Object.keys(weeklyGuard).map(k=>[k,Math.max(servingGuard[k],Math.ceil(weeklyGuard[k]*n/7))]))}
 function portionIssue(r){
@@ -1664,7 +1684,7 @@ function selectedDayNutritionMarkup(day){
  if(s.children)return '<p class="small-note daily-note">Детские нормы питания не рассчитываются.</p>';
  const n=dayNutrition(s.plan,day);
  if(!n)return '<p class="small-note daily-note">Не хватает данных для расчёта пищевой ценности.</p>';
- return '<section class="daily-nutrition" aria-label="Пищевая ценность выбранного дня"><div class="daily-nutrition-heading"><h3>за выбранный день</h3><span>≈ '+Math.round(n[0]).toLocaleString('ru-RU')+' ккал</span></div><div class="daily-macros">'+[['Белки',n[1]],['Жиры',n[2]],['Углеводы',n[3]]].map(([label,value])=>'<div><small>'+label+'</small><b>≈ '+Math.round(value)+' г</b></div>').join('')+'</div><p class="small-note">На взрослую порцию · не индивидуальная норма.</p></section>';
+ return '<section class="daily-nutrition" aria-label="Пищевая ценность выбранного дня"><div class="daily-nutrition-heading"><h3>за выбранный день</h3><span>≈ '+Math.round(n[0]).toLocaleString('ru-RU')+' ккал</span></div><div class="daily-macros">'+[['Белки',n[1]],['Жиры',n[2]],['Углеводы',n[3]]].map(([label,value])=>'<div><small>'+label+'</small><b>≈ '+Math.round(value)+' г</b></div>').join('')+'</div><p class="small-note">На взрослую условную порцию · только выбранные приёмы пищи, не полный суточный рацион.</p></section>';
 }
 function plan(){
  const issue=s.plan.length&&auditPlan(s.plan);if(issue){reviewView('Меню на неделю',issue);return}

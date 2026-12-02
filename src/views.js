@@ -145,7 +145,7 @@ function selectedDayNutritionMarkup(day){
  if(s.children)return '<p class="small-note daily-note">Детские нормы питания не рассчитываются.</p>';
  const n=dayNutrition(s.plan,day);
  if(!n)return '<p class="small-note daily-note">Не хватает данных для расчёта пищевой ценности.</p>';
- return '<section class="daily-nutrition" aria-label="Пищевая ценность выбранного дня"><div class="daily-nutrition-heading"><h3>за выбранный день</h3><span>≈ '+Math.round(n[0]).toLocaleString('ru-RU')+' ккал</span></div><div class="daily-macros">'+[['Белки',n[1]],['Жиры',n[2]],['Углеводы',n[3]]].map(([label,value])=>'<div><small>'+label+'</small><b>≈ '+Math.round(value)+' г</b></div>').join('')+'</div><p class="small-note">На взрослую порцию · не индивидуальная норма.</p></section>';
+ return '<section class="daily-nutrition" aria-label="Пищевая ценность выбранного дня"><div class="daily-nutrition-heading"><h3>за выбранный день</h3><span>≈ '+Math.round(n[0]).toLocaleString('ru-RU')+' ккал</span></div><div class="daily-macros">'+[['Белки',n[1]],['Жиры',n[2]],['Углеводы',n[3]]].map(([label,value])=>'<div><small>'+label+'</small><b>≈ '+Math.round(value)+' г</b></div>').join('')+'</div><p class="small-note">На взрослую условную порцию · только выбранные приёмы пищи, не полный суточный рацион.</p></section>';
 }
 function plan(){
  const issue=s.plan.length&&auditPlan(s.plan);if(issue){reviewView('Меню на неделю',issue);return}
