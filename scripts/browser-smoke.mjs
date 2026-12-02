@@ -7,7 +7,7 @@ import {createServer} from '../server.mjs';
 const server=createServer();
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
 const base='http://127.0.0.1:'+server.address().port;
-const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',source:'local',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults:1,children:0,budget:4500,days:[0,1],meals:['Завтрак'],equipment:['Плита'],diet:'Без ограничений',allergies:[],dislikes:[],style:'Разнообразие',plan:[{day:0,meal:'Завтрак',id:0},{day:1,meal:'Завтрак',id:1}],checked:[]};
+const seed={"quizV2":true,"profileFlowV1":true,"profileComplete":true,"recipeV4":true,"recipeV5":true,"wishesV1":true,"wishesV2":true,"weekFlowV2":true,"view":"plan","source":"local","store":"Пятёрочка","storeChoices":["Пятёрочка"],"adults":1,"children":0,"budget":4500,"days":[0,1,2,3,4,5,6],"meals":["Завтрак","Обед","Ужин"],"equipment":["Плита"],"diet":"Без ограничений","allergies":[],"dislikes":[],"style":"Разнообразие","plan":[{"day":0,"meal":"Завтрак","id":0},{"day":0,"meal":"Обед","id":47},{"day":0,"meal":"Ужин","id":63},{"day":1,"meal":"Завтрак","id":58},{"day":1,"meal":"Обед","id":12},{"day":1,"meal":"Ужин","id":17},{"day":2,"meal":"Завтрак","id":3},{"day":2,"meal":"Обед","id":15},{"day":2,"meal":"Ужин","id":16},{"day":3,"meal":"Завтрак","id":57},{"day":3,"meal":"Обед","id":64},{"day":3,"meal":"Ужин","id":41},{"day":4,"meal":"Завтрак","id":6},{"day":4,"meal":"Обед","id":26},{"day":4,"meal":"Ужин","id":62},{"day":5,"meal":"Завтрак","id":59},{"day":5,"meal":"Обед","id":52},{"day":5,"meal":"Ужин","id":20},{"day":6,"meal":"Завтрак","id":4},{"day":6,"meal":"Обед","id":40},{"day":6,"meal":"Ужин","id":22}],"checked":[]};
 const cases=[
  {name:'Chromium desktop',engine:chromium,viewport:{width:1440,height:900}},
  {name:'Chromium mobile viewport',engine:chromium,viewport:{width:390,height:844},mobile:true},
@@ -29,9 +29,17 @@ try{
    const width=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'horizontal overflow');
    await page.goto(base+'/');
    await heading('Меню на неделю');await width();
-   assert.equal(await page.locator('.meal-open').count(),2);
-   assert.equal(await page.locator('.plan-page .day-section').count(),2);
-   assert.equal(await page.locator('.plan-page .day-meals').count(),2);
+   assert.equal(await page.locator('.meal-open').count(),3);
+   assert.equal(await page.locator('.plan-page .day-section').count(),1);
+   assert.equal(await page.locator('.plan-page .day-meals').count(),1);
+   assert.equal(await page.locator('.week-day:not(:disabled)').count(),7);
+   await heading('Понедельник');
+   assert.match(await page.locator('.daily-nutrition-heading').innerText(),/1[\s\u00a0]900 ккал/);
+   await page.getByRole('button',{name:'Вторник',exact:true}).click();await heading('Вторник');
+   assert.equal(await page.locator('.meal-open').count(),3);
+   assert.equal(await page.getByRole('button',{name:'Вторник',exact:true}).getAttribute('aria-pressed'),'true');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Вторник');
+   await page.getByRole('button',{name:'Понедельник',exact:true}).click();await heading('Понедельник');
    const disclosure=page.locator('.plan-insights summary').first();
    assert.equal(await disclosure.evaluate(el=>getComputedStyle(el).listStyleType),'none');
    await disclosure.focus();await disclosure.press('Enter');
@@ -66,7 +74,7 @@ try{
    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).budget),3200);
    await page.locator('nav [data-val="plan"]').click();await heading('Меню на неделю');await width();
    await page.locator('summary').filter({hasText:'разнообразие меню'}).click();
-   await page.getByText('2 из 2 приёмов пищи', {exact:false}).waitFor();
+   await page.getByText('21 из 21 приёмов пищи', {exact:false}).waitFor();
    await page.locator('nav [data-val="settings"]').click();await heading('настройки');
    const oldState=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
    const upload=page.locator('#backup-import');

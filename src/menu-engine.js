@@ -52,8 +52,8 @@ function menuNutrition(plan=s.plan){
 }
 function menuNutritionMarkup(){
  const n=menuNutrition(),e=energyEstimate();
- return '<details class="info-details menu-nutrition"><summary>пищевая ценность меню</summary>'+
- (n.average?'<p>в среднем за выбранный день, на одну условную взрослую порцию:</p><div class="nutrition-metrics">'+[['энергия',Math.round(n.average[0]),'ккал'],['белки',Math.round(n.average[1]),'г'],['жиры',Math.round(n.average[2]),'г'],['углеводы',Math.round(n.average[3]),'г']].map(([label,num,unit])=>'<div><small>'+label+'</small><b>≈ '+num+' '+unit+'</b></div>').join('')+'</div>':'<p>полный расчёт есть для '+n.known+' из '+n.days+' дней. среднее значение не рассчитано, поскольку отсутствуют данные по части блюд.</p>')+
+ return '<details class="info-details menu-nutrition"><summary>средняя пищевая ценность за день</summary>'+
+ (n.average?'<p>в среднем за день по всему выбранному периоду, на одну условную взрослую порцию:</p><div class="nutrition-metrics">'+[['энергия',Math.round(n.average[0]),'ккал'],['белки',Math.round(n.average[1]),'г'],['жиры',Math.round(n.average[2]),'г'],['углеводы',Math.round(n.average[3]),'г']].map(([label,num,unit])=>'<div><small>'+label+'</small><b>≈ '+num+' '+unit+'</b></div>').join('')+'</div>':'<p>полный расчёт есть для '+n.known+' из '+n.days+' дней. среднее значение не рассчитано, поскольку отсутствуют данные по части блюд.</p>')+
  (e?estimateMarkup():'')+'<p class="small-note">учтены только блюда из меню, а не весь фактический рацион. пищевые значения приблизительны. порции и бюджет не изменяются автоматически.</p></details>';
 }
 function quantityLimits(){let n=Math.max(1,s.days.length);return Object.fromEntries(Object.keys(weeklyGuard).map(k=>[k,Math.max(servingGuard[k],Math.ceil(weeklyGuard[k]*n/7))]))}
