@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {chromium} from 'playwright';
+import {Miniflare,Response} from 'miniflare';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+
+function fixture(){
+ const catalog={oats:{name:'Овсяные хлопья',price:100,package:500,unit:'г'},rice:{name:'Рис',price:150,package:800,unit:'г'},potato:{name:'Картофель',price:80,package:1000,unit:'г'}};
+ const limits={oats:110,rice:120,potato:300},weekly={oats:650,rice:650,potato:2200};
+ return {mode:'generate',recipeSteps:true,catalog,profile:{adults:1,children:0,servings:1,budget:4500,days:[0,1,2,3,4,5,6],meals:['Завтрак','Обед','Ужин'],store:'Пятёрочка',goal:'Обычное питание',diet:'Без мяса',style:'Разнообразие',stores:['Пятёрочка'],equipment:['Плита'],allergies:['Молоко'],likes:[],customDislikes:[],dislikes:[],dislikeNames:[],pantry:[],weeklyExtras:[],weeklyExtrasKnownCost:0,weeklyExtrasUnknownPrices:0,quantityLimits:weekly,dailyQuantityLimits:limits,servingQuantityLimits:limits},requestId:'test-request-0001'};
+}
+function recipes(){
+ return [['Завтрак','oats',50],['Обед','rice',50],['Ужин','potato',100]].map(([type,id,n])=>({name:'Блюдо',type,time:20,ingredients:{[id]:n},steps:[{action:'boil',ids:[id,'water']}]}));
+}
+
+const origin='https://anufriev163.github.io';
+const diagnosticKey='local-staging-diagnostic-key';
+let providerCalls=0,unexpectedCalls=0,verificationCalls=0;
+const mf=new Miniflare({
+ modules:true,scriptPath:fileURLToPath(new URL('../worker.mjs',import.meta.url)),
+ compatibilityDate:'2025-09-01',cf:false,
+ durableObjects:{MENU_QUOTA:{className:'MenuQuota',useSQLite:true},MENU_JOB:{className:'MenuJob',useSQLite:true}},
+ bindings:{REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
+ outboundService:async request=>{
+  if(request.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'&&request.method==='POST'){
+   verificationCalls++;return Response.json({success:true,hostname:'anufriev163.github.io',action:'menu'});
+  }
+  if(request.url!=='https://anymodel.org/v1/chat/completions'||request.method!=='POST'){unexpectedCalls++;return new Response('Blocked external request',{status:503})}
+  const body=await request.json();assert.equal(body.model,'claude-haiku-5-5');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
+  providerCalls++;await delay(1200);
+  return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
+ }
+});
+
+const appUrl=origin+'/ladno/';
+const api='https://ladno.anufrievdenis1996-4f6.workers.dev';
+const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+const catalog=await readFile(new URL('../catalog-prices.json',import.meta.url),'utf8');
+let browser,starts=0,acks=0,lostStart=false;
+try{
+ browser=await chromium.launch({headless:true});
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
+ // No route.continue(): browser and Worker are isolated from real services.
+ await context.route('**/*',async route=>{
+  const request=route.request(),url=new URL(request.url()),method=request.method();
+  if(request.url()===appUrl&&method==='GET')return route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:html});
+  if(request.url()==='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json'&&method==='GET')return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin},body:catalog});
+  if(url.origin!==api)return route.abort();
+  const response=await mf.dispatchFetch('https://local.test'+url.pathname+url.search,{method,headers:{...await request.allHeaders(),Origin:origin,'CF-Connecting-IP':'203.0.113.1'},...(method==='POST'?{body:request.postData()}: {})});
+  if(url.pathname==='/api/jobs/start'&&method==='POST'){
+   starts++;assert.equal(response.status,202);
+   if(!lostStart){lostStart=true;await response.body?.cancel();return route.abort('failed')}
+  }
+  if(url.pathname==='/api/jobs/ack'&&method==='POST'){assert.equal(response.status,200);acks++}
+  return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
+ });
+ const page=await context.newPage(),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',source:'local',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults:1,children:0,budget:4500,days:[0,1,2,3,4,5,6],meals:['Завтрак','Обед','Ужин'],equipment:['Плита'],diet:'Без мяса',allergies:['Молоко'],dislikes:[],style:'Разнообразие',plan:[],checked:[]};
+ await page.addInitScript(s=>{
+  if(!localStorage.getItem('ladno-v1'))localStorage.setItem('ladno-v1',JSON.stringify(s));
+  // Stub only the external widget; the real app still obtains a signed session from Worker.
+  window.turnstile={render(host,options){queueMicrotask(()=>options.callback('local-synthetic-turnstile-token'));return 'local-widget'},remove(){}};
+ },seed);
+ await page.goto(appUrl);
+ await page.locator('[data-act="weekly-start"]').click();
+ await page.locator('[data-act="next"]').click();
+ await page.locator('[data-act="skip-week-preferences"]').click();
+ await page.locator('#budget-amount').fill('4500');
+ await page.locator('[data-act="next"]').click();
+ await page.locator('#generation-status').waitFor();
+ await page.waitForFunction(()=>{try{return JSON.parse(localStorage.getItem('ladno-server-job-v1'))?.confirmed===true}catch{return false}},null,{timeout:30000});
+ const recovery=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-server-job-v1')));
+ assert.equal(starts,1);assert.equal(lostStart,true);
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.locator('[data-act="resume-week"]').click();
+ await page.locator('.plan-page .meal-open').first().waitFor({timeout:60000});
+ const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+ assert.equal(state.source,'ai');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
+ await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
+ assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,7);assert.equal(verificationCalls,1);assert.equal(unexpectedCalls,0);
+ const afterAck=await mf.dispatchFetch('https://local.test/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1'},body:JSON.stringify({token:recovery.token})});
+ assert.equal(afterAck.status,404);
+ for(const day of await page.locator('.week-day:not(:disabled)').all()){
+  await day.click();assert.equal(await page.locator('.meal-open').count(),3);
+ }
+ await page.locator('nav [data-val="shopping"]').click();
+ const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();
+ await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
+ assert.deepEqual(errors,[]);
+ console.log(JSON.stringify({browser:'Chromium mobile viewport',days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,externalRequests:0},null,2));
+}finally{await browser?.close();await mf.dispose()}

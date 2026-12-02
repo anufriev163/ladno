@@ -115,3 +115,7 @@ The Infrastructure preflight workflow runs on audit-branch pushes (or manual dis
 ### Local staging runtime (no deployment)
 
 The `Local staging runtime` workflow runs the unchanged Worker in Miniflare/workerd using actual local SQLite Durable Object storage and automatic alarms. All outbound Worker requests are intercepted; only a synthetic Haiku response is returned, with no external provider calls or real credentials. It verifies seven days and 21 meal slots, exact provider-call count, duplicate start, authorization, foreign-token rejection and acknowledgement cleanup. Locally run `npm install --no-save --package-lock=false wrangler@4.44.0` and `node scripts/staging-runtime.mjs`. This is a local runtime integration gate, not a deployed Cloudflare staging Worker, live model acceptance or proof of production migrations.
+
+### Browser-to-runtime E2E
+
+The staging workflow also runs Chromium in a mobile viewport against the unmodified frontend and Worker using a test-only request router. The browser exercises weekly setup, a signed session (synthetic Turnstile), a lost start response, page reload and resume, 21 meal slots, acknowledgement cleanup and persisted shopping checks. All browser requests are intercepted and Worker egress is limited to synthetic verification/provider responses. This does not exercise a live Turnstile widget, paid AI or a deployed Worker.
