@@ -640,3 +640,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 /* Concise copy: maintain spacing after removal of redundant subtitles. */
 .plan-page .plan-heading{margin-bottom:20px}
 .data-help{margin:0 0 16px}
+
+/* Determinate progress is displayed only after the generator reports real counts. */
+.generation-days{display:block;width:min(100%,280px);height:8px;margin:18px auto 12px;border:0;border-radius:8px;accent-color:var(--ink)}
+.generation-days[hidden]{display:none}

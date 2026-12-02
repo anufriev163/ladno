@@ -29,6 +29,20 @@ try{
    const width=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'horizontal overflow');
    await page.goto(base+'/');
    await heading('Меню на неделю');await width();
+   // Synthetic progress UI only; no provider call or real job is started.
+   await page.evaluate(()=>{aiBusy=true;generationStartedAt=Date.now();generationDays=null;generationProgress='';render()});
+   const generationBar=page.locator('#generation-days');
+   assert.equal(await generationBar.isVisible(),false);
+   await page.evaluate(()=>updateGenerationProgress(2,7,'Подбираем блюда на следующий день.'));
+   assert.equal(await generationBar.isVisible(),true);
+   assert.equal(await generationBar.getAttribute('value'),'2');assert.equal(await generationBar.getAttribute('max'),'7');
+   await page.locator('nav [data-val="shopping"]').click();
+   assert.equal(await generationBar.getAttribute('value'),'2');
+   assert.match(await page.locator('#generation-status').innerText(),/Готово 2 из 7 дней/);
+   await page.evaluate(()=>updateGenerationProgress(8,7,'Недопустимый прогресс'));
+   assert.equal(await generationBar.getAttribute('value'),'2');
+   await page.evaluate(()=>{detachGeneration();s.view='plan';render()});
+   await heading('Меню на неделю');
    assert.equal(await page.locator('.meal-open').count(),3);
    assert.equal(await page.locator('.plan-page .day-section').count(),1);
    assert.equal(await page.locator('.plan-page .day-meals').count(),1);
