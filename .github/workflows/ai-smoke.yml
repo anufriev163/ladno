@@ -130,10 +130,12 @@ jobs:
                   if(valid){const entries=Object.entries(recipe.ingredients);valid=entries.length>0&&entries.every(([id,n])=>{if(!Object.hasOwn(catalog,id)||!Number.isInteger(n)||n<1||n>limits[id])return false;const f=catalog[id];cost+=Math.ceil(n/f.package)*f.package*f.price/1000;return true})&&cost<=1500}
                   const generation=r.data.generation;
                   report.generation.model=generation?.model==='ds/deepseek-v4-flash'?generation.model:null;
-                  report.generation.reasoning=generation?.reasoning==='disabled'?generation.reasoning:null;
+                  report.generation.reasoning=['disabled','returned'].includes(generation?.reasoning)?generation.reasoning:null;
                   report.generation.reasoningTokens=Number.isSafeInteger(generation?.reasoningTokens)?generation.reasoningTokens:null;
                   report.generation.verifiedSteps=recipe?.verifiedSteps===true&&Array.isArray(recipe?.steps)&&recipe.steps.length>0;
-                  report.result=valid&&report.generation.verifiedSteps&&report.generation.model&&report.generation.reasoning&&!(report.generation.reasoningTokens>0)?'passed':'invalid_recipe';
+                  report.generation.recipeValid=!!valid&&report.generation.verifiedSteps===true;
+                  report.generation.reasoningDisabled=report.generation.reasoning==='disabled'&&!(report.generation.reasoningTokens>0);
+                  report.result=!report.generation.recipeValid?'invalid_recipe':!report.generation.model?'unexpected_model':!report.generation.reasoningDisabled?'provider_reasoning_not_disabled':'passed';
                   if(valid)report.generation.fixtureCost=Math.round(cost*100)/100;
                 }
               }
