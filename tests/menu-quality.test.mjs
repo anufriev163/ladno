@@ -48,7 +48,7 @@ test('server portion envelope rejects oversized dishes even when each ingredient
  const data=fixture();
  data.profile.diet='Без ограничений';
  for(const [id,name,max] of [['potato','Картофель',320],['tomato','Помидоры',240],['cucumber','Огурцы',240],['egg','Яйца',3]]){
-  data.catalog={...data.catalog,[id]:{name,price:100,package:100,unit:id==='egg'?'шт':'г'}};
+  data.catalog={...data.catalog,[id]:{name,price:100,package:id==='egg'?1:100,unit:id==='egg'?'шт':'г'}};
   for(const key of ['quantityLimits','dailyQuantityLimits','servingQuantityLimits'])data.profile[key][id]=max;
  }
  const evaluate=(type,ingredients)=>{
