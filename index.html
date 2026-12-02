@@ -590,8 +590,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 @media(hover:hover) and (pointer:fine){.week-day:not(:disabled):not(.is-selected):hover{background:var(--accent-soft)}}
 
 /* v17: shopping and recipe share the fresh green design system. */
-.shopping-page>h1{margin-bottom:6px;letter-spacing:-.04em}
-.shopping-subtitle{margin:0 0 24px;font-size:.9375rem;color:var(--muted)}
+.shopping-page>h1{margin-bottom:20px;letter-spacing:-.04em}
 .shopping-page .shopping-summary{padding:22px;border-radius:22px}
 .shopping-page .shopping-total{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .shopping-page .shopping-total>small{font-size:.875rem;color:var(--muted)}
@@ -632,6 +631,11 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .recipe-tools{margin:16px 0 0}
 @media(max-width:599px){.shopping-page .shopping-summary{padding:18px}.shopping-page .grocery-group{padding-inline:12px}.recipe-intro{padding:18px}.recipe-content .recipe-method .steps li{padding:13px 14px}}
 @media(min-width:960px){.recipe-intro{max-width:780px}.recipe-content>.info-details{max-width:780px}}
+
+/* Compact shopping overview: the budget row itself is the edit control. */
+.shopping-summary .shopping-budget-row{width:100%;text-align:left;min-height:44px;padding:12px 0 2px;color:var(--ink);border-radius:0}
+.shopping-summary .shopping-budget-row .budget-chevron{margin-left:4px;color:var(--accent-ink);font-size:1.15rem;line-height:1}
+.shopping-summary .budget-note{margin-top:5px}
 </style></head><body><div id="app"></div><script>
 'use strict';
 const days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'], fullDays=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
@@ -1600,16 +1604,16 @@ function plan(){
 }
 function priceSources(b){const rows=b.filter(x=>priceMeta[x.k]&&!localQuote(x.k));return rows.length?'<details class="info-details"><summary>товары из каталога</summary>'+rows.map(x=>{const m=priceMeta[x.k];return '<div class="reference-row"><a href="'+esc(m.url)+'">'+esc(m.match)+'</a><small>'+money(m.price)+' / '+qty(m.pack,m.unit)+' · '+esc(m.observed)+'</small></div>'}).join('')+'</details>':''}
 function shopping(){
- const issue=s.plan.length&&auditPlan(s.plan);if(issue){reviewView('Список покупок',issue);return}
+ const issue=s.plan.length&&auditPlan(s.plan);if(issue){reviewView('Покупки',issue);return}
  if(!s.plan.length){emptyView('Покупки','Здесь появится ваш список продуктов.');return}
  const b=basket(),cats=[...new Set(b.map(x=>x.cat))],done=b.filter(x=>s.checked.includes(x.k)).length;
  const cost=total(),unpriced=missingPrices(),overBudget=cost>s.budget;
  const referenced=b.filter(x=>priceStatus(x.k)==='reference').length,stale=b.filter(x=>priceStatus(x.k)==='stale').length,manual=b.filter(x=>priceStatus(x.k)==='manual').length,expired=b.filter(x=>localQuoteStatus(x.k)==='manual-expired').length;
  const freshValue=b.reduce((n,x)=>n+(priceStatus(x.k)==='reference'?(x.price||0):0),0),coverage=cost>0?Math.min(100,Math.round(freshValue/cost*100)):0;
  const progress=b.length?Math.round(done/b.length*100):0;
- const budgetText=overBudget?(unpriced?'По известным ценам выше бюджета на ':'Выше бюджета на ')+money(cost-s.budget):unpriced?'Бюджет проверен по известной части списка':'Примерный остаток '+money(s.budget-cost);
+ const budgetText=overBudget?(unpriced?'По известным ценам выше бюджета на ':'Выше бюджета на ')+money(cost-s.budget):unpriced?'Бюджет проверен по известной части списка':'Остаток ≈ '+money(s.budget-cost);
  const sources='<details class="info-details"><summary>Источники цен</summary><p>'+coverage+'% расчётной суммы · '+referenced+' из '+b.length+' позиций имеют ценовой ориентир из каталога пятёрочки за последние 7 дней. '+(stale?stale+' позиций — более старые ориентиры. ':'')+'Свои цены: '+manual+' из '+b.length+'. '+(expired?expired+' своих цен устарели и заменены справочными. ':'')+'Остальные позиции — оценки или неизвестные цены. Регион, наличие и цена на кассе автоматически не проверены.</p></details>';
- app.innerHTML=head(false)+'<main class="tab-content shopping-page"><h1>Список покупок</h1><p class="shopping-subtitle">На весь выбранный период · '+s.days.length+' '+(s.days.length===1?'день':s.days.length<=4?'дня':'дней')+'</p>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small>Ориентировочная стоимость</small><div class="amount">'+priceTotal()+'</div></div><div class="shopping-budget-row"><span>Бюджет на продукты</span><b>'+money(s.budget)+'</b></div><p class="budget-note '+(overBudget?'is-over-budget':'')+'">'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p><p class="small-note">цены — справочные оценки и, если добавлены, ваши цены. не кассовая стоимость.'+(s.pantry.length?' продукты, отмеченные как домашние, считаются имеющимися в достаточном количестве.':'')+'</p>'+'<button class="link budget-adjust" data-act="budget-edit">Изменить бюджет</button>'+'</div><section class="shopping-items" aria-label="Продукты">'+
+ app.innerHTML=head(false)+'<main class="tab-content shopping-page"><h1>Покупки</h1>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small>Ориентировочная стоимость</small><div class="amount">'+priceTotal()+'</div></div><button type="button" class="shopping-budget-row" data-act="budget-edit" aria-label="Изменить бюджет: '+esc(money(s.budget))+'"><span>Бюджет</span><b>'+money(s.budget)+' <span class="budget-chevron" aria-hidden="true">›</span></b></button><p class="budget-note '+(overBudget?'is-over-budget':'')+'">'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p><p class="small-note">цены ориентировочные, не кассовые.'+(s.pantry.length?' продукты, отмеченные как домашние, считаются имеющимися в достаточном количестве.':'')+'</p></div><section class="shopping-items" aria-label="Продукты">'+
  ((s.allergies.length||s.customAllergies.length)?'<p class="small-note allergy-shopping-note" role="note">Проверьте состав и следы аллергенов на каждой упаковке.</p>':'')+'<div class="section-heading checklist-heading"><div><h2>Продукты</h2><span class="check-count">'+done+' из '+b.length+' куплено</span></div><button class="secondary copy-button" data-act="copy" aria-label="Скопировать список">Копировать</button></div><div class="shopping-progress"><progress value="'+done+'" max="'+Math.max(1,b.length)+'" aria-label="Куплено продуктов"></progress><span>'+progress+'%</span></div>'+
  cats.map(cat=>'<section class="grocery-group"><h3>'+esc(cat)+'</h3>'+b.filter(x=>x.cat===cat).map(x=>'<div class="grocery '+(s.checked.includes(x.k)?'done':'')+'"><label class="grocery-check"><input type="checkbox" data-check="'+esc(x.k)+'" '+(s.checked.includes(x.k)?'checked':'')+'><span><b class="itemname">'+esc(x.name)+'</b><small class="quantity">'+qty(x.buy,x.unit)+(x.product?' · '+x.packs+' уп.':'')+'</small></span></label><span class="price">'+(x.price===null?'Цена неизвестна':money(x.price))+(priceStatus(x.k)==='manual'?'<small class="price-origin">своя цена</small>':priceStatus(x.k)==='estimate'?'<small class="price-origin">оценка</small>':priceStatus(x.k)==='stale'?'<small class="price-origin">старая цена</small>':'')+'</span>'+(x.product?.url?'<a class="product-link" href="'+esc(x.product.url)+'">Открыть товар →</a>':'')+'</div>').join('')+'</section>').join('')+
  '</section><div class="shopping-actions">'+wishNotice()+priceEditorMarkup(b)+sources+priceSources(b)+orderPanel()+'</div></div></main>'+navigation()

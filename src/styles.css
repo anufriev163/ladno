@@ -590,8 +590,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 @media(hover:hover) and (pointer:fine){.week-day:not(:disabled):not(.is-selected):hover{background:var(--accent-soft)}}
 
 /* v17: shopping and recipe share the fresh green design system. */
-.shopping-page>h1{margin-bottom:6px;letter-spacing:-.04em}
-.shopping-subtitle{margin:0 0 24px;font-size:.9375rem;color:var(--muted)}
+.shopping-page>h1{margin-bottom:20px;letter-spacing:-.04em}
 .shopping-page .shopping-summary{padding:22px;border-radius:22px}
 .shopping-page .shopping-total{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .shopping-page .shopping-total>small{font-size:.875rem;color:var(--muted)}
@@ -632,3 +631,8 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .recipe-tools{margin:16px 0 0}
 @media(max-width:599px){.shopping-page .shopping-summary{padding:18px}.shopping-page .grocery-group{padding-inline:12px}.recipe-intro{padding:18px}.recipe-content .recipe-method .steps li{padding:13px 14px}}
 @media(min-width:960px){.recipe-intro{max-width:780px}.recipe-content>.info-details{max-width:780px}}
+
+/* Compact shopping overview: the budget row itself is the edit control. */
+.shopping-summary .shopping-budget-row{width:100%;text-align:left;min-height:44px;padding:12px 0 2px;color:var(--ink);border-radius:0}
+.shopping-summary .shopping-budget-row .budget-chevron{margin-left:4px;color:var(--accent-ink);font-size:1.15rem;line-height:1}
+.shopping-summary .budget-note{margin-top:5px}

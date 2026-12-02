@@ -53,11 +53,16 @@ try{
    assert.equal(await page.locator('.recipe-kicker span').count(),2);
    assert.ok(await page.locator('.recipe-method .steps li').count()>0);
    await width();await page.screenshot({path:screenshots+'/recipe.png',fullPage:true});
-   await page.locator('nav [data-val="shopping"]').click();await heading('Список покупок');await width();await page.screenshot({path:screenshots+'/shopping.png',fullPage:true});
+   await page.locator('nav [data-val="shopping"]').click();await heading('Покупки');await width();
+   assert.equal(await page.locator('.shopping-subtitle').count(),0);
+   assert.equal(await page.locator('nav [data-val="shopping"]').getAttribute('aria-current'),'page');
+   assert.equal(await page.locator('nav [data-val="plan"]').isVisible(),true);
+   assert.equal(await page.locator('.shopping-budget-row').getAttribute('data-act'),'budget-edit');
+   await page.screenshot({path:screenshots+'/shopping.png',fullPage:true});
    const progress=page.locator('.shopping-progress progress');assert.equal(await progress.getAttribute('value'),'0');
    const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();assert.equal(await checkbox.isChecked(),true);
    assert.equal(await progress.getAttribute('value'),'1');
-   await page.reload({waitUntil:'domcontentloaded'});await heading('Список покупок');assert.equal(await checkbox.isChecked(),true);assert.equal(await progress.getAttribute('value'),'1');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');assert.equal(await checkbox.isChecked(),true);assert.equal(await progress.getAttribute('value'),'1');
    await page.locator('.local-price-editor summary').click();
    await page.locator('#local-price-city').fill('Самара');
    await page.locator('[data-act="price-scope"]').click();
@@ -68,7 +73,7 @@ try{
    await page.locator('.grocery').filter({has:page.locator('input[data-check="oats"]')}).getByText('своя цена').waitFor();
    const savedPrice=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).localPriceBook);
    assert.equal(savedPrice.city,'Самара');assert.equal(savedPrice.rows.oats.cents,12345);
-   await page.reload({waitUntil:'domcontentloaded'});await heading('Список покупок');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
    assert.equal(await checkbox.isChecked(),true);
    await page.locator('.grocery').filter({has:page.locator('input[data-check="oats"]')}).getByText('своя цена').waitFor();
    await width();
