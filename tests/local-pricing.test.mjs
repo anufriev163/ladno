@@ -8,7 +8,7 @@ const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,re
 const capability={mode:'generate',foodIds:new Set([...ids,...Object.keys(expandedCatalog)]),customProducts:true,recipeSteps:true,zeroBudget:true,weeklyPackageBudget:true};
 function client(extra={}){
  const app={innerHTML:'',addEventListener(){}};
- return new Function('document','localStorage','location','window','capability',js+'\nreturn {s,setLocalPriceScope,setLocalQuote,localQuote,localQuoteStatus,priceRow,priceStatus,centsForPurchase,basket,total,applyPriceRows,priceMeta,payload:()=>buildAIRequest("",100000,capability)};')({querySelector:()=>app},{getItem:()=>JSON.stringify({...seed,...extra}),setItem(){}},{hostname:'anufriev163.github.io',origin:'https://anufriev163.github.io'},{scrollTo(){}},capability);
+ return new Function('document','localStorage','location','window','capability',js+'\nreturn {s,setLocalPriceScope,setLocalQuote,localQuote,localQuoteStatus,priceRow,priceStatus,centsForPurchase,basket,basketSummary,total,applyPriceRows,priceMeta,payload:()=>buildAIRequest("",100000,capability)};')({querySelector:()=>app},{getItem:()=>JSON.stringify({...seed,...extra}),setItem(){}},{hostname:'anufriev163.github.io',origin:'https://anufriev163.github.io'},{scrollTo(){}},capability);
 }
 test('local price is applied to whole packages and used by generation; city stays local',()=>{
  const c=client();assert.equal(c.setLocalPriceScope('Пятёрочка','Самара'),true);
@@ -64,4 +64,12 @@ test('server rejects a one-kopeck budget overrun',()=>{
  const recipe={name:'Овсянка',type:'Завтрак',time:10,ingredients:{oats:70},steps:[{action:'boil',ids:['oats','water']}]};
  const result={recipes:[recipe],plan:[{day:0,meal:'Завтрак',id:0}]};
  assert.equal(validateGenerated(result,data),null);data.profile.budget=123.45;assert.ok(validateGenerated(result,data));
+});
+
+test('shopping summary uses a single basket snapshot and exact kopecks',()=>{
+ const c=client();
+ assert.deepEqual(c.basketSummary([]),{cost:0,unpriced:0});
+ assert.deepEqual(c.basketSummary([{cents:10001,price:100.01},{cents:2,price:.02},{cents:null,price:null}]),{cost:100.03,unpriced:1});
+ c.setLocalPriceScope('Пятёрочка','Самара');c.setLocalQuote('oats',500,12345);
+ assert.equal(c.basketSummary(c.basket()).cost,c.total());
 });
