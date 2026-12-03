@@ -469,9 +469,18 @@ const pilotId=env=>/^[a-f0-9]{32}$/.test(env.STAGING_PILOT_ID||'')?env.STAGING_P
 export const stagingPilotOnly=env=>env.STAGING_PILOT_ONLY==='true'||env.STAGING_PILOT_ID!==undefined;
 const PILOT_MAX_CALLS=10;
 // Expose only fixed diagnostic codes for the owner-only pilot, never upstream response text.
+const PILOT_WAIT_CODES=new Set(['DAILY_LIMIT','BUSY','RATE_LIMIT','QUOTA_UNAVAILABLE']);
 const PILOT_FAILURE_CODES=new Set(['TIMEOUT','PROVIDER_NETWORK','PROVIDER_LIMIT','PROVIDER_HTTP','PROVIDER_RESPONSE','MODEL_PLAN','MODEL_TRUNCATED','MODEL_EMPTY','MODEL_JSON','DIVERSITY','BUDGET','PORTION','RECIPE_COMPOSITION']);
-function jobPublic(j){
- return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.status==='failed'?{canRetry:!j.pilot&&!!j.base&&(j.manualRetries||0)<1}:{}),...(j.pilot&&j.status==='failed'&&PILOT_FAILURE_CODES.has(j.failureReason)?{failureReason:j.failureReason}:{}),...(j.status==='done'?{result:j.accepted}:j.next>0&&j.accepted?{partial:j.accepted}:{})};
+// A paused pilot can continue only as the same, explicitly selected run.
+// No new job, quota reset, call refund, or early restart before UTC rollover.
+function pilotResumeEligible(j,env,now=Date.now()){
+ return env.STAGING_AI_ENABLED==='true'&&!!env.ANYMODEL_API_KEY&&!!j.pilot&&j.pilot===pilotId(env)&&j.pilot===env.STAGING_PILOT_RESUME_ID&&
+  j.status==='failed'&&j.code==='STAGING_PAUSED'&&j.pausedAfter==='DAILY_LIMIT'&&
+  !!j.base&&j.next>0&&j.next<j.total&&j.calls+(j.total-j.next)<=PILOT_MAX_CALLS&&
+  j.resumeNotBefore>0&&now>=j.resumeNotBefore&&!(j.manualRetries>0);
+}
+function jobPublic(j,env){
+ return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.pilot&&PILOT_WAIT_CODES.has(j.pausedAfter)?{pausedAfter:j.pausedAfter}:{}),...(j.status==='failed'?{canRetry:j.pilot?pilotResumeEligible(j,env):!!j.base&&(j.manualRetries||0)<1}:{}),...(j.pilot&&j.status==='failed'&&PILOT_FAILURE_CODES.has(j.failureReason)?{failureReason:j.failureReason}:{}),...(j.status==='done'?{result:j.accepted}:j.next>0&&j.accepted?{partial:j.accepted}:{})};
 }
 // One active job per pseudonymous IP; token is a random 256-bit capability
 // held in the browser. No raw IP or optional biometric fields are persisted.
@@ -488,7 +497,7 @@ export class MenuJob {
    const ensureAlarm=async j=>{if(JOB_ACTIVE.has(j.status)&&!this.running&&(await tx.getAlarm())===null)await tx.setAlarm(Math.max(now+1,Math.min(j.expiresAt,j.retryAt||now+1)))};
    const pilot=this.env.STAGING_ORIGIN&&pilotId(this.env);
    if(action==='/start'){
-    if(matches){await ensureAlarm(current);return {status:200,data:jobPublic(current)}}
+    if(matches){await ensureAlarm(current);return {status:200,data:jobPublic(current,this.env)}}
     if(pilot&&await tx.get('pilotStarted'))return {status:409,data:{code:'PILOT_ALREADY_USED'}};
     const tombstone=await tx.get('cancelled');
     if(tombstone?.expiresAt>now&&sameSecret(tombstone.token,token))return {status:409,data:{code:'JOB_CANCELLED'}};
@@ -498,7 +507,7 @@ export class MenuJob {
     const j={token,owner,diagnostic:diagnostic===true,...(pilot?{pilot,calls:0}:{}),base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,manualRetries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
     if(pilot)await tx.put('pilotStarted',true);
     await tx.put('starts',{day,count:count+1});await tx.put('job',j);await tx.setAlarm(now+1);
-    return {status:202,data:jobPublic(j)};
+    return {status:202,data:jobPublic(j,this.env)};
    }
    if(!matches){
     if(action==='/cancel'&&!live){
@@ -508,12 +517,12 @@ export class MenuJob {
     }
     return {status:404,data:{code:'JOB_NOT_FOUND'}};
    }
-   if(action==='/status'){if(!readOnly)await ensureAlarm(current);return {status:200,data:jobPublic(current)}}
+   if(action==='/status'){if(!readOnly)await ensureAlarm(current);return {status:200,data:jobPublic(current,this.env)}}
    if(action==='/retry'){
-    if(current.pilot||current.status!=='failed'||!current.base||(current.manualRetries||0)>=1)return {status:409,data:{code:'JOB_RETRY_UNAVAILABLE'}};
+    if(current.pilot?!pilotResumeEligible(current,this.env,now):current.status!=='failed'||!current.base||(current.manualRetries||0)>=1)return {status:409,data:{code:'JOB_RETRY_UNAVAILABLE'}};
     const next={...current,status:'queued',code:'',retryAt:now+1,retries:0,attempt:0,waits:0,manualRetries:(current.manualRetries||0)+1,requestId:''};
     await tx.put('job',next);await tx.setAlarm(next.retryAt);
-    return {status:202,data:jobPublic(next)};
+    return {status:202,data:jobPublic(next,this.env)};
    }
    if(action==='/cancel'||action==='/ack'){
     if(action==='/ack'&&current.status!=='done')return {status:409,data:{code:'JOB_NOT_READY'}};
@@ -547,7 +556,8 @@ export class MenuJob {
   });
   const finish=async(code,failureReason)=>{
    const recoverable=!j.pilot&&!['NO_INGREDIENTS','INVALID_PROFILE'].includes(code)&&(j.manualRetries||0)<1;
-   const next={...j,status:'failed',code,retryAt:0,...(j.pilot&&PILOT_FAILURE_CODES.has(failureReason)?{failureReason}:{}),...(recoverable?{}:{base:null,correction:''}),requestId:''};
+   const pausedAtQuota=j.pilot&&j.pilot===pilotId(this.env)&&code==='STAGING_PAUSED'&&j.status==='waiting'&&j.code==='DAILY_LIMIT'&&j.retryAt>0&&j.next>0&&j.calls+(j.total-j.next)<=PILOT_MAX_CALLS&&!j.manualRetries;
+   const next={...j,status:'failed',code,retryAt:0,...(j.pilot&&code==='STAGING_PAUSED'&&j.status==='waiting'&&PILOT_WAIT_CODES.has(j.code)?{pausedAfter:j.code}:{}),...(j.pilot&&PILOT_FAILURE_CODES.has(failureReason)?{failureReason}:{}),...(pausedAtQuota?{resumeNotBefore:j.retryAt}:recoverable?{}:{base:null,correction:''}),requestId:''};
    await persist(next,j.expiresAt);
   };
   try{
@@ -634,12 +644,12 @@ export default {
    const action=path.split('/').pop();
    const testHeader=req.headers.get('X-Menu-Test-Key');const diagnostic=!!testHeader&&sameSecret(testHeader,env.MENU_TEST_KEY);
    if(testHeader&&!diagnostic)return send({error:'Invalid diagnostic key'},403);
-   if(pilot&&(testHeader||action==='retry'))return send({code:'PILOT_WEEK_ONLY'},403);
+   if(pilot&&(testHeader||action==='retry'&&env.STAGING_PILOT_RESUME_ID!==pilotRun))return send({code:'PILOT_WEEK_ONLY'},403);
    if(action==='start'||action==='retry'){
     if(!diagnostic){try{if(!await verifySession(req,env))return send({code:'VERIFY_REQUIRED'},403)}catch{return send({code:'VERIFY_UNAVAILABLE'},503)}}
     const payload=body.payload;
     if(action==='start'&&(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined||Object.entries(payload.profile.quantityLimits).some(([id,n])=>n>ingredientLimit(id,'quantityLimits',payload.profile.days.length))))return send({code:'INVALID_PROFILE'},400);
-    if(pilot&&(payload.profile.days.length!==7||payload.profile.meals.length!==3||!['Завтрак','Обед','Ужин'].every(m=>payload.profile.meals.includes(m))))return send({code:'PILOT_WEEK_ONLY'},400);
+    if(pilot&&action==='start'&&(payload.profile.days.length!==7||payload.profile.meals.length!==3||!['Завтрак','Обед','Ужин'].every(m=>payload.profile.meals.includes(m))))return send({code:'PILOT_WEEK_ONLY'},400);
    }
    if(action==='status'){const reserved=await reserveAux(req,env,'jobs');if(reserved)return send(reserved.data,reserved.status)}
    try{

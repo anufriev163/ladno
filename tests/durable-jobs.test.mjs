@@ -282,12 +282,15 @@ test('pausing after the first day stops scheduled pilot requests',async t=>{
 });
 
 test('paused owner pilot can read five validated days without arming another provider call',async t=>{
- const calls=provider(t),storage=memory(),active=pilotEnv();
+ const calls=provider(t),storage=memory();
+ const active=pilotEnv();
+ let limited=false;active.MENU_QUOTA=envWithQuota(()=>limited?Response.json({code:'DAILY_LIMIT'},{status:429}):Response.json({ok:true})).MENU_QUOTA;
  const rawToken=token,hashed=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(rawToken))).toString('hex');
  const job=new MenuJob({storage},active);
  await jobCall(job,'start',{token:hashed,payload:jobInput(fixture())});
  for(let i=0;i<5;i++)await tick(job,storage);
  const expected=(await storage.get('job')).accepted;
+ limited=true;await tick(job,storage);limited=false;
  const paused={...active,ANYMODEL_API_KEY:undefined,STAGING_AI_ENABLED:'false',STAGING_PILOT_ONLY:'true',REQUIRE_TURNSTILE:'true',
   TURNSTILE_SITE_KEY:'synthetic-site-key',TURNSTILE_SECRET:'synthetic-secret',SESSION_SIGNING_KEY:'synthetic-signing-key-not-for-production'};
  const instance=new MenuJob({storage},paused);
@@ -296,14 +299,35 @@ test('paused owner pilot can read five validated days without arming another pro
  await storage.deleteAlarm();
  const response=await call('status');
  assert.equal(response.status,200);
- const snapshot=await response.json();assert.equal(snapshot.done,5);assert.deepEqual(snapshot.partial,expected);assert.equal(snapshot.result,undefined);
+ const snapshot=await response.json();assert.equal(snapshot.done,5);assert.equal(snapshot.code,'DAILY_LIMIT');assert.deepEqual(snapshot.partial,expected);assert.equal(snapshot.result,undefined);
  assert.equal(await storage.getAlarm(),null);
  assert.equal((await call('status',{token:otherToken})).status,404);
  for(const action of ['start','retry','ack','cancel'])assert.equal((await call(action)).status,503);
  assert.equal((await call('status',{token:rawToken},{STAGING_PILOT_ID:undefined,STAGING_AI_ENABLED:'true'})).status,503);
  await instance.alarm();
  const terminal=await (await call('status')).json();
- assert.equal(terminal.code,'STAGING_PAUSED');assert.equal(terminal.canRetry,false);
- assert.deepEqual(terminal.partial,expected);assert.equal((await storage.get('job')).base,null);
+ assert.equal(terminal.code,'STAGING_PAUSED');assert.equal(terminal.pausedAfter,'DAILY_LIMIT');assert.equal(terminal.canRetry,false);
+ assert.deepEqual(terminal.partial,expected);assert.ok((await storage.get('job')).base);
  assert.equal(calls(),5);
+ const ready={...active,STAGING_PILOT_RESUME_ID:active.STAGING_PILOT_ID};
+ const resumed=new MenuJob({storage},ready);
+ const recovery={token:hashed},resetAt=(await storage.get('job')).resumeNotBefore;
+ assert.ok(resetAt>Date.now());
+ assert.equal((await jobCall(resumed,'retry',recovery)).status,409);
+ t.mock.method(Date,'now',()=>resetAt+100);
+ const notSelected=new MenuJob({storage},{...active,STAGING_PILOT_RESUME_ID:'f'.repeat(32)});
+ assert.equal((await jobCall(notSelected,'retry',recovery)).status,409);
+ const reserved=await storage.get('job');
+ await storage.put('job',{...reserved,calls:9});
+ assert.equal((await jobCall(resumed,'retry',recovery)).status,409);
+ await storage.put('job',reserved);
+ assert.equal((await jobCall(resumed,'retry',{token:otherToken})).status,404);
+ assert.equal((await (await jobCall(resumed,'status',recovery)).json()).canRetry,true);
+ assert.equal((await jobCall(resumed,'retry',recovery)).status,202);
+ assert.equal((await jobCall(resumed,'retry',recovery)).status,409);
+ for(let i=0;i<2;i++)await tick(resumed,storage);
+ const complete=await (await jobCall(resumed,'status',recovery)).json();
+ assert.equal(complete.status,'done');assert.equal(complete.done,7);assert.equal(calls(),7);
+ assert.deepEqual(complete.result.plan.slice(0,15),expected.plan);
+ assert.equal((await storage.get('job')).calls,reserved.calls+2);
 });

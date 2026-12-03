@@ -349,7 +349,7 @@ function decodeJobPreview(state,payload){
 }
 function recordJobProgress(ref,state,capability,payload,profileKey){
  Object.assign(ref,{confirmed:true,status:state.status,done:state.done,total:state.total,retryAt:state.retryAt||0,
-  canRetry:state.canRetry===true&&!capability.paused,paused:!!capability.paused,code:state.code||''});
+  canRetry:state.canRetry===true&&!capability.paused,paused:!!capability.paused,code:state.code||'',pausedAfter:state.pausedAfter||''});
  try{storeServerJob()}catch{}
  if(state.partial||capability.paused&&state.status==='done'){
   const preview=decodeJobPreview(state,payload);
@@ -396,7 +396,7 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
   }
   if(state.status==='failed'){
    if(state.code==='PILOT_CALL_LIMIT')throw Error('Пробный подбор остановлен: исчерпан лимит обращений к ИИ. Новый запуск закрыт.');
-   if(state.code==='STAGING_PAUSED')throw Error(STAGING_PAUSED_MESSAGE);
+   if(state.code==='STAGING_PAUSED'&&!state.canRetry)throw Error(STAGING_PAUSED_MESSAGE);
    throw Error(state.code==='NO_INGREDIENTS'?'Не осталось подходящих продуктов в пределах ограничений. Отмените подбор и измените анкету.':state.canRetry?'Подбор остановлен. Уже проверенные дни сохранены. Нажмите «доготовить оставшиеся дни», чтобы продолжить.':'Не удалось завершить подбор. Отмените задачу, проверьте параметры и начните заново.');
   }
   if(!['queued','running','waiting'].includes(state.status))throw Error('Некорректное состояние серверной задачи.');

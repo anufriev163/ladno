@@ -1551,7 +1551,7 @@ function decodeJobPreview(state,payload){
 }
 function recordJobProgress(ref,state,capability,payload,profileKey){
  Object.assign(ref,{confirmed:true,status:state.status,done:state.done,total:state.total,retryAt:state.retryAt||0,
-  canRetry:state.canRetry===true&&!capability.paused,paused:!!capability.paused,code:state.code||''});
+  canRetry:state.canRetry===true&&!capability.paused,paused:!!capability.paused,code:state.code||'',pausedAfter:state.pausedAfter||''});
  try{storeServerJob()}catch{}
  if(state.partial||capability.paused&&state.status==='done'){
   const preview=decodeJobPreview(state,payload);
@@ -1598,7 +1598,7 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
   }
   if(state.status==='failed'){
    if(state.code==='PILOT_CALL_LIMIT')throw Error('Пробный подбор остановлен: исчерпан лимит обращений к ИИ. Новый запуск закрыт.');
-   if(state.code==='STAGING_PAUSED')throw Error(STAGING_PAUSED_MESSAGE);
+   if(state.code==='STAGING_PAUSED'&&!state.canRetry)throw Error(STAGING_PAUSED_MESSAGE);
    throw Error(state.code==='NO_INGREDIENTS'?'Не осталось подходящих продуктов в пределах ограничений. Отмените подбор и измените анкету.':state.canRetry?'Подбор остановлен. Уже проверенные дни сохранены. Нажмите «доготовить оставшиеся дни», чтобы продолжить.':'Не удалось завершить подбор. Отмените задачу, проверьте параметры и начните заново.');
   }
   if(!['queued','running','waiting'].includes(state.status))throw Error('Некорректное состояние серверной задачи.');
@@ -1804,7 +1804,8 @@ function generationFailure(){
 function resumeNotice(){
  if(serverJob){
   const done=Number(serverJob.done||0),total=Number(serverJob.total||s.days.length);
-  const hint=serverJob.paused?'Подбор выключен.':serverJob.status==='failed'?'Подбор остановлен.':serverJob.status==='waiting'?jobWaitMessage(serverJob.code,serverJob.retryAt):serverJob.status==='done'?'Меню готово.':'Можно закрыть приложение.';
+  const dailyLimit=serverJob.code==='DAILY_LIMIT'||serverJob.pausedAfter==='DAILY_LIMIT';
+  const hint=serverJob.paused?'Подбор выключен.'+(dailyLimit?' Перед паузой закончился дневной лимит сервера.':''):serverJob.status==='failed'?'Подбор остановлен.':serverJob.status==='waiting'?jobWaitMessage(serverJob.code,serverJob.retryAt):serverJob.status==='done'?'Меню готово.':'Можно закрыть приложение.';
   return '<div class="notice"><p role="status">Готово '+done+' из '+total+' дней. '+esc(hint)+'</p><div class="action-stack">'+
    (serverJob.status==='failed'&&serverJob.canRetry&&!serverJob.paused?'<button class="primary" data-act="retry-server-job">'+(done?'Доготовить оставшиеся дни':'Повторить попытку')+'</button>':'')+
    '<button class="secondary" data-act="resume-week">Проверить подбор</button><button class="link" data-act="cancel-server-job">Отменить серверный подбор</button><button class="link" data-act="forget-server-job">Забыть ключ восстановления</button></div></div>'+serverPreviewMarkup();
