@@ -231,9 +231,10 @@ try{
    const preview=page.getByRole('region',{name:'Готовые дни меню'});
    await preview.getByRole('heading',{name:'Готово 5 из 7 дней'}).waitFor();
    assert.equal(await preview.locator('details').count(),5);
-   await preview.locator('summary').first().click();
-   await preview.getByText('Завтрак · Овсяные хлопья',{exact:true}).waitFor();
-   await preview.getByText('овсяные хлопья 50 г на порцию',{exact:false}).waitFor();
+   const firstDay=preview.locator('details').first();
+   await firstDay.locator('summary').click();
+   await firstDay.getByText('Завтрак · Овсяные хлопья',{exact:true}).waitFor();
+   await firstDay.getByText('овсяные хлопья 50 г на порцию',{exact:true}).waitFor();
    await page.locator('nav [data-val="shopping"]').click();
    const partialShopping=page.getByRole('region',{name:'Покупки по готовым дням'});
    await partialShopping.getByText('Это не итог на неделю.',{exact:false}).waitFor();
