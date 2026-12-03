@@ -29,6 +29,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Audit the pinned release toolchain
+        run: npm audit --audit-level=high
+      - name: Install the pinned release toolchain without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Deploy existing Cloudflare worker if credentials are configured
         id: deploy
         shell: bash
@@ -62,9 +66,9 @@ jobs:
             exit 0
           fi
           export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/ladno-wrangler.ndjson"
-          if npx --yes wrangler@4.170.0 versions upload --config wrangler.toml --name ladno &&
+          if ./node_modules/.bin/wrangler versions upload --config wrangler.toml --name ladno &&
             version_id="$(node --input-type=module -e 'import {readFileSync} from "node:fs"; const rows=readFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH,"utf8").trim().split("\n").map(line=>JSON.parse(line)); const id=rows.findLast(row=>row.type==="version-upload")?.version_id; if(!/^[a-f0-9-]{36}$/i.test(id)) process.exit(1); process.stdout.write(id)')" &&
-            npx --yes wrangler@4.170.0 versions deploy "$version_id@100%" --config wrangler.toml --name ladno --yes; then
+            ./node_modules/.bin/wrangler versions deploy "$version_id@100%" --config wrangler.toml --name ladno --yes; then
             echo 'status=deployed' >> "$GITHUB_OUTPUT"
           else
             echo 'status=deploy_failed' >> "$GITHUB_OUTPUT"

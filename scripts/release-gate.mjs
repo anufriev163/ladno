@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 
 // Fingerprint deployable code and Worker configuration, excluding diagnostic reports.
-export const releaseFiles=Object.freeze(['worker.mjs','wrangler.toml','index.html','server.mjs']);
+export const releaseFiles=Object.freeze(['worker.mjs','wrangler.toml','index.html','server.mjs','package.json','package-lock.json']);
 export async function releaseFingerprint(read=path=>readFile(new URL('../'+path,import.meta.url))){
  const hash=createHash('sha256');
  for(const path of releaseFiles){

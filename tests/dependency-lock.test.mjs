@@ -22,3 +22,14 @@ test('the audited lock contains only the patched ws version selected for Minifla
  assert.ok(major === 8 && minor >= 23);
  for (const [path, entry] of copies) assert.equal(entry.version, manifest.overrides.miniflare.ws, path);
 });
+
+test('paid production deployment uses only the locally audited and locked Wrangler', () => {
+ const smoke = readFileSync(new URL('../.github/workflows/ai-smoke.yml', import.meta.url), 'utf8');
+ const audit = smoke.indexOf('run: npm audit --audit-level=high');
+ const install = smoke.indexOf('run: npm ci --ignore-scripts --no-audit --no-fund');
+ const deploy = smoke.indexOf('./node_modules/.bin/wrangler versions upload');
+ assert.ok(audit >= 0 && audit < install && install < deploy);
+ assert.match(smoke, /\.\/node_modules\/\.bin\/wrangler versions deploy/);
+ assert.doesNotMatch(smoke, /npx\s+.*wrangler/);
+ assert.match(smoke, /if: github\.ref == 'refs\/heads\/main' && inputs\.deploy == true/);
+});
