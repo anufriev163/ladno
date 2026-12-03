@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --package-lock=false wrangler@4.170.0 playwright@1.57.0
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - if: matrix.browser == 'chromium'
         run: node scripts/staging-runtime.mjs
       - run: npx playwright install --with-deps ${{ matrix.browser }}

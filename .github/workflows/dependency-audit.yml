@@ -14,13 +14,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Resolve pinned tooling without lifecycle scripts
+      - name: Use the same lockfile as CI
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/ladno-dependency-audit"
-          cd "$RUNNER_TEMP/ladno-dependency-audit"
-          printf '%s\n' '{"name":"ladno-ci-audit","version":"1.0.0","private":true}' > package.json
-          npm install --package-lock-only --ignore-scripts --no-audit --save-exact wrangler@4.170.0 playwright@1.57.0
+          cp package.json package-lock.json "$RUNNER_TEMP/ladno-dependency-audit/"
       - name: Audit resolved dependencies
         shell: bash
         run: |

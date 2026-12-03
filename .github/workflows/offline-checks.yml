@@ -71,7 +71,7 @@ jobs:
       - run: npm run check:build
       # 1.56.1 WebKit crashes after pushState/reload (microsoft/playwright#43949).
       # 1.57.0 includes the upstream navigation fix; retain real reload coverage.
-      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: node scripts/browser-smoke.mjs "${{ matrix.filter }}"
       - uses: actions/upload-artifact@v4
