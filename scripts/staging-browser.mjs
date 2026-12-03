@@ -187,7 +187,12 @@ try{
  await next();
  await page.locator('[data-key="healthRestriction"][data-val="Нет"]').click();
  await next();
- await page.locator('[data-key="allergies"][data-val="Молоко"]').click();
+ const milk=page.locator('[data-key="allergies"][data-val="Молоко"]');
+ await milk.click();
+ await page.reload({waitUntil:'domcontentloaded'});
+ await milk.waitFor();
+ assert.equal(await milk.getAttribute('aria-pressed'),'true');
+ assert.equal(starts,0);
  await next();
  await page.locator('[data-key="diet"][data-val="Без мяса"]').click();
  await next();
@@ -195,7 +200,11 @@ try{
  await next();
  await page.locator('[data-key="storeChoices"][data-val="Пятёрочка"]').click();
  await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
- await page.getByRole('heading',{name:'На какие дни готовим?'}).waitFor();
+ const scheduleHeading=page.getByRole('heading',{name:'На какие дни готовим?'});
+ await scheduleHeading.waitFor();
+ await page.reload({waitUntil:'domcontentloaded'});
+ await scheduleHeading.waitFor();
+ assert.equal(starts,0);
  await next();
  if(isolated){
   await page.getByRole('searchbox',{name:'Найти продукт'}).fill('тестовая крупа');
@@ -329,7 +338,9 @@ try{
   console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,pilot,recover,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
  }
  if(isolated){
-  await page.locator('nav [data-val="settings"]').click();
+  // Both branches already opened Settings. Do not click its active tab
+  // again after the feedback fallback has focused the readonly field.
+  await page.getByRole('heading',{name:'настройки',exact:true}).waitFor();
   await page.getByRole('button',{name:'Выйти из беты'}).click();
   await page.getByRole('heading',{name:'Закрытая бета'}).waitFor();
   assert.ok(!(await context.cookies(origin)).some(c=>c.name==='__Host-ladno-beta'));
