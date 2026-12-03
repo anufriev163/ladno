@@ -84,7 +84,10 @@ const catalog=await readFile(new URL(isolated?'../.staging-build/catalog-prices.
 let browser,page,lastStart,starts=0,acks=0,lostStart=false;const trace=[],errors=[],unexpectedBrowserHosts=[];
 try{
  browser=await engine.launch({headless:true,...(engineName==='chromium'&&process.env.STAGING_CHROMIUM_PATH?{executablePath:process.env.STAGING_CHROMIUM_PATH}:{})});
- const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
+ // Emulate each phone from navigation; resizing a live mobile context can
+ // desynchronize Chromium's visual viewport and pointer coordinates.
+ const viewport=isolated?{width:390,height:844}:{width:320,height:680};
+ const context=await browser.newContext({viewport,isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
  // No route.continue(): browser and Worker are isolated from real services.
  await context.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url()),method=request.method();
@@ -288,8 +291,7 @@ try{
   for(const day of await page.locator('.week-day:not(:disabled)').all()){
    await day.click();assert.equal(await page.locator('.meal-open').count(),3);
   }
-  await page.setViewportSize({width:320,height:680});
-  const assertFit=async label=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),label+' fits a 320 px viewport');
+  const assertFit=async label=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),label+' fits a '+viewport.width+' px viewport');
   await assertFit('Weekly menu');
   const selectedDay=await page.locator('.week-day[aria-pressed="true"]').innerText();
   await page.locator('.meal-open').first().click();
