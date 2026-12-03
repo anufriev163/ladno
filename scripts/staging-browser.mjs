@@ -278,7 +278,20 @@ try{
   for(const day of await page.locator('.week-day:not(:disabled)').all()){
    await day.click();assert.equal(await page.locator('.meal-open').count(),3);
   }
+  await page.setViewportSize({width:320,height:680});
+  const assertFit=async label=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),label+' fits a 320 px viewport');
+  await assertFit('Weekly menu');
+  const selectedDay=await page.locator('.week-day[aria-pressed="true"]').innerText();
+  await page.locator('.meal-open').first().click();
+  await page.getByRole('heading',{name:'Ингредиенты',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Приготовление',exact:true}).waitFor();
+  assert.ok(await page.locator('.recipe-method li').count()>0);
+  await assertFit('Recipe');
+  await page.getByRole('button',{name:'Назад',exact:true}).click();
+  await page.getByRole('heading',{name:'Меню на неделю',exact:true}).waitFor();
+  assert.equal(await page.locator('.week-day[aria-pressed="true"]').innerText(),selectedDay);
   await page.getByRole('button',{name:'К списку покупок',exact:true}).click();
+  await assertFit('Shopping list');
   const checkbox=page.locator('input[data-check="oats"]');
   const remaining=page.getByRole('button',{name:'Осталось купить',exact:true});
   const all=page.getByRole('button',{name:'Все продукты',exact:true});
