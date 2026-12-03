@@ -49,7 +49,7 @@ function renderCookingSteps(recipe,catalog,ingredients,availableEquipment){
  return {method:lines.join(' '),equipment:[...equipment]};
 }
 const providerModel=env=>env.STAGING_ORIGIN!==undefined?'ds/deepseek-v4.1-flash':'claude-haiku-5-5';
-function providerBody(data,profile,catalog,candidates,model){
+function providerBody(data,profile,catalog,candidates,env={}){
  const slots=profile.days.length*profile.meals.length;
  const generate=data.mode==='generate';
  let prompt=generate?generatePrompt+' Верни компактный JSON. Бюджет — предел новых покупок; сначала используй packageRemainder в единицах покупки на семью. Максимум на рецепт — maxPerMeal, на день — maxPerDay, на весь запрос — maxTotal. Для одного дня не повторяй один и тот же продукт в нескольких блюдах, кроме масла; проверяй сумму и для масла.':compactPrompt;
@@ -66,7 +66,7 @@ function providerBody(data,profile,catalog,candidates,model){
   const {quantityLimits,dailyQuantityLimits,servingQuantityLimits,packageRemainders,...summary}=profile;
   profile=summary;
  }
- return {model,thinking:{type:'disabled'},response_format:{type:'json_object'},messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify({profile,catalog,...(generate?{}:{candidates}),correction:String(data.correction||'').slice(0,500)})}],max_tokens:generate?Math.min(10000,Math.max(1600,1000+500*slots)):2000,stream:false};
+ return {model:providerModel(env),thinking:{type:'disabled'},response_format:{type:'json_object'},messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify({profile,catalog,...(generate?{}:{candidates}),correction:String(data.correction||'').slice(0,500)})}],max_tokens:generate?Math.min(10000,Math.max(1600,1000+500*slots)):2000,stream:false};
 }
 const customId=k=>typeof k==='string'&&/^user_[a-z0-9]{8,24}$/.test(k);
 const knownId=k=>ids.has(k)||Object.hasOwn(expandedCatalog,k);
@@ -346,7 +346,7 @@ async function runMenu(data,env,ip,diagnostic=false,signal){
    if(p.children)profile.goal='Обычное питание';
    const catalog=Object.fromEntries(Object.entries(data.catalog).map(([k,v])=>[k,{name:v.name,price:v.price,package:v.package,unit:v.unit}]));
    const candidates=(data.candidates||[]).map(x=>({id:x.id,name:x.name,type:x.type,time:x.time,ingredients:x.ingredients}));
-   const completion=providerBody(data,profile,catalog,candidates,providerModel(env));
+   const completion=providerBody(data,profile,catalog,candidates,env);
    let upstream;try{upstream=await fetch('https://anymodel.org/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.ANYMODEL_API_KEY},body:JSON.stringify(completion),signal:controller.signal,redirect:'manual'});}catch(e){const name=String(e?.name||'');return send({error:'Provider connection failed',code:controller.signal.aborted?'TIMEOUT':'PROVIDER_NETWORK',stage:'fetch',kind:name==='TypeError'?'TypeError':name==='AbortError'?'AbortError':'Other'},502)}
    if(upstream.status>=300&&upstream.status<400)return send({error:'Unexpected provider redirect',code:'PROVIDER_REDIRECT',upstreamStatus:upstream.status},502);
    if(!upstream.ok)return send({error:'Generation temporarily unavailable',code:upstream.status===401||upstream.status===403?'PROVIDER_AUTH':upstream.status===402?'PROVIDER_BALANCE':upstream.status===429?'PROVIDER_LIMIT':upstream.status===404?'MODEL_UNAVAILABLE':'PROVIDER_HTTP',upstreamStatus:upstream.status},502);
@@ -467,8 +467,10 @@ function mergeJobPart(base,accepted,raw,part){
 }
 const pilotId=env=>/^[a-f0-9]{32}$/.test(env.STAGING_PILOT_ID||'')?env.STAGING_PILOT_ID:'';
 const PILOT_MAX_CALLS=10;
+// Expose only fixed diagnostic codes for the owner-only pilot, never upstream response text.
+const PILOT_FAILURE_CODES=new Set(['TIMEOUT','PROVIDER_NETWORK','PROVIDER_LIMIT','PROVIDER_HTTP','PROVIDER_RESPONSE','MODEL_PLAN','MODEL_TRUNCATED','MODEL_EMPTY','MODEL_JSON','DIVERSITY','BUDGET','PORTION','RECIPE_COMPOSITION']);
 function jobPublic(j){
- return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.status==='failed'?{canRetry:!!j.base&&(j.manualRetries||0)<1}:{}),...(j.status==='done'?{result:j.accepted}:{})};
+ return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.status==='failed'?{canRetry:!!j.base&&(j.manualRetries||0)<1}:{}),...(j.pilot&&j.status==='failed'&&PILOT_FAILURE_CODES.has(j.failureReason)?{failureReason:j.failureReason}:{}),...(j.status==='done'?{result:j.accepted}:{})};
 }
 // One active job per pseudonymous IP; token is a random 256-bit capability
 // held in the browser. No raw IP or optional biometric fields are persisted.
@@ -542,9 +544,9 @@ export class MenuJob {
    if(starts?.day===day){const tomorrow=new Date(now);tomorrow.setUTCHours(24,0,0,0);until=Math.max(until,tomorrow.getTime()+1000)}else await tx.delete('starts');
    if(until>now)await tx.setAlarm(until);else await tx.deleteAlarm();
   });
-  const finish=async(code)=>{
+  const finish=async(code,failureReason)=>{
    const recoverable=!j.pilot&&!['NO_INGREDIENTS','INVALID_PROFILE'].includes(code)&&(j.manualRetries||0)<1;
-   const next={...j,status:'failed',code,retryAt:0,...(recoverable?{}:{base:null,accepted:null}),requestId:''};
+   const next={...j,status:'failed',code,retryAt:0,...(j.pilot&&PILOT_FAILURE_CODES.has(failureReason)?{failureReason}:{}),...(recoverable?{}:{base:null,accepted:null}),requestId:''};
    await persist(next,j.expiresAt);
   };
   try{
@@ -587,9 +589,9 @@ export class MenuJob {
   }catch(e){
    if(!j)return;
    j.retries++;j.attempt++;
-   if(j.pilot&&j.calls>=PILOT_MAX_CALLS){await finish('PILOT_CALL_LIMIT');return}
-   if(j.retries>JOB_MAX_RETRIES||j.attempt>2){await finish('GENERATION_FAILED');return}
    const code=/^[A-Z_]{1,40}$/.test(e?.message||'')?e.message:'MODEL_PLAN';
+   if(j.pilot&&j.calls>=PILOT_MAX_CALLS){await finish('PILOT_CALL_LIMIT',code);return}
+   if(j.retries>JOB_MAX_RETRIES||j.attempt>2){await finish('GENERATION_FAILED',code);return}
    const correction=code==='DIVERSITY'?'Добавь блюдо с мясом или рыбой.':code==='BUDGET'?'Уменьши стоимость новых покупок.':code==='PORTION'?'Соблюдай общий предел массы порции: 800 г, перекус 450 г.':code==='RECIPE_COMPOSITION'?'Добавь основной пищевой ингредиент, не только масло, муку, чеснок или лимон.':'Проверь комплектность, граммовки и ограничения.';
    const retryAt=Date.now()+1000;
    await persist({...j,status:'queued',code,correction,retryAt,requestId:''},retryAt);
