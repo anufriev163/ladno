@@ -634,8 +634,10 @@ export default {
    if(typeof data?.token!=='string'||!data.token||data.token.length>2048)return send({error:'Invalid verification token',code:'VERIFY_REQUIRED'},400);
    const reserved=await reserveAux(req,env,'session');if(reserved)return send(reserved.data,reserved.status);
    try{
+    // workerd supports manual redirects only when the request must not be followed.
     const body=new URLSearchParams({secret:env.TURNSTILE_SECRET,response:data.token,...(clientIP(req)!=='unknown'?{remoteip:clientIP(req)}:{})});
-    const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body,signal:AbortSignal.timeout(10000),redirect:'error'});
+    const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body,signal:AbortSignal.timeout(10000),redirect:'manual'});
+    if(response.status>=300&&response.status<400)throw Error('Unexpected verification redirect');
     const verified=await response.json();
     if(!response.ok||verified.success!==true||verified.hostname!==new URL(ORIGIN).hostname||verified.action!=='menu')return send({error:'Verification failed',code:'VERIFY_REQUIRED'},403);
     return send({session:await issueSession(req,env),expiresIn:SESSION_TTL/1000});
@@ -650,7 +652,7 @@ export default {
    try{
     const cached=await caches.default.match(new Request(url.toString()));if(cached){const data=await cached.json();return send(data)}
     const reserved=await reserveAux(req,env,'products');if(reserved)return send(reserved.data,reserved.status);
-    const response=await fetch(url.toString(),{headers:{'User-Agent':'Nalegke/1.0 (https://anufriev163.github.io/ladno/)'},signal:AbortSignal.timeout(6000),redirect:'error'});
+    const response=await fetch(url.toString(),{headers:{'User-Agent':'Nalegke/1.0 (https://anufriev163.github.io/ladno/)'},signal:AbortSignal.timeout(6000),redirect:'manual'});
     if(!response.ok)return send({error:'Catalog temporarily unavailable'},503);
     const data=await response.json();const suggestions=[...new Set((Array.isArray(data.suggestions)?data.suggestions:[]).filter(x=>typeof x==='string'&&x.length<=70&&/[а-яё]/i.test(x)&&!/[<>]/.test(x)))].slice(0,25);
     const payload={suggestions};await caches.default.put(new Request(url.toString()),new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=86400'}})).catch(()=>{});return send(payload)

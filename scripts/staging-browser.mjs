@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
-import {Miniflare,Response} from 'miniflare';
+import {Miniflare,Response,convertV4MiniflareOptions} from 'miniflare';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -17,7 +17,8 @@ function recipes(){
 const origin='https://anufriev163.github.io';
 const diagnosticKey='local-staging-diagnostic-key';
 let providerCalls=0,unexpectedCalls=0,verificationCalls=0;
-const mf=new Miniflare({
+// Wrangler 4.170 bundles Miniflare 5, whose constructor takes structured options.
+const mf=new Miniflare(convertV4MiniflareOptions({
  modules:true,scriptPath:fileURLToPath(new URL('../worker.mjs',import.meta.url)),
  compatibilityDate:'2025-09-01',cf:false,
  durableObjects:{MENU_QUOTA:{className:'MenuQuota',useSQLite:true},MENU_JOB:{className:'MenuJob',useSQLite:true}},
@@ -31,7 +32,7 @@ const mf=new Miniflare({
   providerCalls++;await delay(1200);
   return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
  }
-});
+}));
 
 const appUrl=origin+'/ladno/';
 const api='https://ladno.anufrievdenis1996-4f6.workers.dev';
@@ -65,15 +66,28 @@ try{
  });
  page=await context.newPage();
  page.on('pageerror',e=>errors.push(e.message));
- const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',source:'local',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults:1,children:0,budget:4500,days:[0,1,2,3,4,5,6],meals:['Завтрак','Обед','Ужин'],equipment:['Плита'],diet:'Без мяса',allergies:['Молоко'],dislikes:[],style:'Разнообразие',plan:[],checked:[]};
- await page.addInitScript(s=>{
-  if(!localStorage.getItem('ladno-v1'))localStorage.setItem('ladno-v1',JSON.stringify(s));
+ await page.addInitScript(()=>{
   // Stub only the external widget; the real app still obtains a signed session from Worker.
   window.turnstile={render(host,options){queueMicrotask(()=>options.callback('local-synthetic-turnstile-token'));return 'local-widget'},remove(){}};
- },seed);
+ });
  await page.goto(appUrl);
- await page.locator('[data-act="weekly-start"]').click();
- await page.locator('[data-act="next"]').click();
+ // Repeat the first-time mobile flow with empty storage, not a pre-completed profile.
+ const next=()=>page.locator('[data-act="next"]').click();
+ await page.getByRole('button',{name:'Начать',exact:true}).click();
+ await page.getByRole('heading',{name:'На сколько человек готовим?'}).waitFor();
+ await next();
+ await page.locator('[data-key="healthRestriction"][data-val="Нет"]').click();
+ await next();
+ await page.locator('[data-key="allergies"][data-val="Молоко"]').click();
+ await next();
+ await page.locator('[data-key="diet"][data-val="Без мяса"]').click();
+ await next();
+ await page.getByRole('heading',{name:'Какая техника есть дома?'}).waitFor();
+ await next();
+ await page.locator('[data-key="storeChoices"][data-val="Пятёрочка"]').click();
+ await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
+ await page.getByRole('heading',{name:'На какие дни готовим?'}).waitFor();
+ await next();
  await page.locator('[data-act="skip-week-preferences"]').click();
  await page.locator('#budget-amount').fill('4500');
  await page.locator('[data-act="next"]').click();
@@ -85,7 +99,7 @@ try{
  await page.locator('[data-act="resume-week"]').click();
  await page.locator('.plan-page .meal-open').first().waitFor({timeout:60000});
  const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
- assert.equal(state.source,'ai');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
+ assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
  await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
  assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,7);assert.equal(verificationCalls,1);assert.equal(unexpectedCalls,0);
  const afterAck=await mf.dispatchFetch('https://local.test/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1'},body:JSON.stringify({token:recovery.token})});
@@ -97,7 +111,7 @@ try{
  const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();
  await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({browser:'Chromium mobile viewport',days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,externalRequests:0},null,2));
+ console.log(JSON.stringify({browser:'Chromium mobile viewport',days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
 }catch(error){
  console.error(JSON.stringify({trace,starts,acks,providerCalls,verificationCalls,unexpectedCalls,pageErrors:errors,ui:page?await page.locator('main').innerText({timeout:3000}).catch(()=>null):null},null,2));
  throw error;

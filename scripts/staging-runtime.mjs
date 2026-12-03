@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
-import {Miniflare,Response} from 'miniflare';
+import {Miniflare,Response,convertV4MiniflareOptions} from 'miniflare';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -15,19 +15,23 @@ function recipes(){
 
 const origin='https://anufriev163.github.io';
 const diagnosticKey='local-staging-diagnostic-key';
-let providerCalls=0,unexpectedCalls=0;
-const mf=new Miniflare({
+let providerCalls=0,unexpectedCalls=0,redirectedCalls=0;
+// Wrangler 4.170 bundles Miniflare 5, whose constructor takes structured options.
+const mf=new Miniflare(convertV4MiniflareOptions({
  modules:true,scriptPath:fileURLToPath(new URL('../worker.mjs',import.meta.url)),
  compatibilityDate:'2025-09-01',cf:false,
  durableObjects:{MENU_QUOTA:{className:'MenuQuota',useSQLite:true},MENU_JOB:{className:'MenuJob',useSQLite:true}},
  bindings:{REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
  outboundService:async request=>{
+  if(request.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'||new URL(request.url).hostname==='world.openfoodfacts.org'){
+   redirectedCalls++;return new Response(null,{status:307,headers:{Location:'https://redirect-target.invalid/'}});
+  }
   if(request.url!=='https://anymodel.org/v1/chat/completions'||request.method!=='POST'){unexpectedCalls++;return new Response('Blocked external request',{status:503})}
   const body=await request.json();assert.equal(body.model,'claude-haiku-5-5');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
   providerCalls++;
   return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
  }
-});
+}));
 const token=randomBytes(32).toString('hex'),other=randomBytes(32).toString('hex');
 const call=async(action,body={},key=diagnosticKey)=>{
  const response=await mf.dispatchFetch('https://local.test/api/jobs/'+action,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1',...(key?{'X-Menu-Test-Key':key}:{})},body:JSON.stringify({token,...body})});
@@ -37,6 +41,10 @@ try{
  const version=await mf.dispatchFetch('https://local.test/version',{headers:{Origin:origin}});
  const capabilities=await version.json();
  assert.equal(version.status,200);assert.equal(capabilities.ready,true);assert.ok(capabilities.capabilities.includes('durable-weekly-jobs'));
+ const redirectedSession=await mf.dispatchFetch('https://local.test/api/session',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1'},body:JSON.stringify({token:'local-synthetic-turnstile-token'})});
+ assert.equal(redirectedSession.status,503);assert.equal((await redirectedSession.json()).code,'VERIFY_UNAVAILABLE');
+ const redirectedCatalog=await mf.dispatchFetch('https://local.test/api/products?q='+encodeURIComponent('овсянка'),{headers:{Origin:origin,'CF-Connecting-IP':'203.0.113.1'}});
+ assert.equal(redirectedCatalog.status,503);assert.equal(redirectedCalls,2);
  assert.equal((await call('start',{payload:fixture()},null)).status,403);
  assert.equal(providerCalls,0);
  assert.equal((await call('start',{payload:fixture()})).status,202);
@@ -56,5 +64,5 @@ try{
  assert.equal((await call('ack')).status,200);
  assert.equal((await call('status')).status,404);
  assert.equal((await call('start',{payload:fixture()})).status,409);
- console.log(JSON.stringify({runtime:'workerd / Miniflare',sqlite:true,days:7,slots:21,mockProviderCalls:providerCalls,duplicateStart:true,unauthorizedStartRejected:true,foreignTokenRejected:true,ackCleanup:true,externalRequests:0},null,2));
+ console.log(JSON.stringify({runtime:'workerd / Miniflare',sqlite:true,days:7,slots:21,mockProviderCalls:providerCalls,duplicateStart:true,unauthorizedStartRejected:true,foreignTokenRejected:true,ackCleanup:true,redirectsRejected:true,externalRequests:0},null,2));
 }finally{await mf.dispose()}

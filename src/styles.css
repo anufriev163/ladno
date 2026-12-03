@@ -126,6 +126,7 @@ input[type=checkbox]{accent-color:var(--ink)}
 .grocery-check span,.itemname{min-width:0;overflow-wrap:anywhere}
 .itemname{font-weight:600}
 .quantity{display:block;margin-top:var(--s1)}
+.purchase-need{display:block}
 .grocery .price{max-width:7em;text-align:right;font-size:1rem;font-variant-numeric:tabular-nums;color:var(--muted);overflow-wrap:anywhere}
 .grocery.done .itemname{text-decoration:line-through;color:var(--muted)}
 .product-link{grid-column:1/-1;display:flex;align-items:center;min-height:var(--tap);margin-left:38px;font-size:var(--caption)}

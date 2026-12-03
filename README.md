@@ -1,5 +1,7 @@
 # ladno
 
+[Критерии готовности к закрытой бете](LAUNCH.md).
+
 ## Deploy and verify
 
 The manually dispatched **AI connectivity smoke test** workflow (explicit `deploy: true`) deploys a version of the existing Cloudflare Worker `ladno` and generates one recipe. Set the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Use a Cloudflare account API token with `Individual Workers Editor` for `ladno`. The workflow keeps the existing Worker secrets and bindings and does not change routes or create a Worker.
