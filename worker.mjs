@@ -606,7 +606,7 @@ export default {
   }
   const session=sessionConfig(env);
   const ready=(!staging||env.STAGING_AI_ENABLED==='true')&&!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v16',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&env.STAGING_AI_ENABLED!=='true'?{stageStatus:'generation-paused'}:{}),version:'cloudflare-v16',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==allowedOrigin)return send({error:'Origin required'},403);
    if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);

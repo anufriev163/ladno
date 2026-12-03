@@ -1,4 +1,5 @@
 const STAGING_ORIGIN='';
+const STAGING_PAUSED_MESSAGE='Подбор на тестовом стенде выключен. Анкета осталась на этом устройстве.';
 const CLOUD_API='https://ladno.anufrievdenis1996-4f6.workers.dev';
 const RAILWAY_API='https://ladno-production.up.railway.app';
 const PUBLIC_PRICE_URL='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json';
@@ -64,6 +65,7 @@ async function serverCapability(signal){
   try{
    const r=await timedFetch(base+'/version',{cache:'no-store',credentials:'omit',redirect:'error'},10000,signal);
    if(!r.ok)continue;const v=await r.json();
+   if(onStaging&&v?.stageStatus==='generation-paused')return {mode:'staging-paused'};
    if(v?.ready!==true)continue;
    if(v.api>=3&&v.capabilities?.includes('generate-recipes')&&v.capabilities.includes('structured-recipe-steps')&&Array.isArray(v.foodIds)&&v.foodIds.length)return {mode:'generate',foodIds:new Set(v.foodIds),base,customProducts:v.capabilities.includes('custom-products'),zeroBudget:v.capabilities.includes('zero-budget'),weeklyPackageBudget:v.capabilities.includes('weekly-package-budget'),recipeSteps:v.capabilities.includes('structured-recipe-steps'),turnstileSiteKey:typeof v.turnstileSiteKey==='string'?v.turnstileSiteKey:'',durableJobs:v.capabilities.includes('durable-weekly-jobs')};
    // Do not downgrade to a backend without structured recipe validation.
@@ -395,7 +397,7 @@ async function generateAI(){
  aiBusy=true;aiError='';const token=++generationToken,startedAt=Date.now(),controller=new AbortController();generationController=controller;s.view=tab;generationStartedAt=Date.now();generationProgress='';generationDays=null;save();render();generationStatusTimer=setTimeout(()=>{if(token===generationToken&&aiBusy){const el=document.querySelector('#generation-status');if(el)el.textContent='подбор ещё продолжается. можно отменить и вернуться к меню.'}},10000);
  try{
  if(!serverJob)await refreshPublicPrices(controller.signal);if(token!==generationToken)return;
- const capability=await serverCapability(controller.signal);if(token!==generationToken)return;if(capability.mode==='local')throw Error('Не удалось подключиться к серверу ИИ. Запустите проверку соединения ниже.');if(s.budget===0&&!capability.zeroBudget)throw Error('Для нулевого бюджета требуется обновление сервера.');if((s.allergies.length||s.customAllergies.length)&&!capability.recipeSteps)throw Error('Сервер с проверкой рецептов для вашего профиля пока недоступен.');
+ const capability=await serverCapability(controller.signal);if(token!==generationToken)return;if(capability.mode==='staging-paused')throw Error(STAGING_PAUSED_MESSAGE);if(capability.mode==='local')throw Error('Не удалось подключиться к серверу ИИ.');if(s.budget===0&&!capability.zeroBudget)throw Error('Для нулевого бюджета требуется обновление сервера.');if((s.allergies.length||s.customAllergies.length)&&!capability.recipeSteps)throw Error('Сервер с проверкой рецептов для вашего профиля пока недоступен.');
  if(serverJob&&!capability.durableJobs)throw Error('Серверная задача пока недоступна. Повторите позже, чтобы не потерять прогресс.');
  if(serverJob&&s.days.length===1)throw Error('Есть сохранённый серверный подбор. Чтобы начать подбор на один день, сначала явно отмените предыдущую задачу.');
  let result,retried=false;const compact=false,remaining=()=>Math.max(1000,205000-(Date.now()-startedAt));

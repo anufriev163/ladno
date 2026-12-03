@@ -641,6 +641,9 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 /* Concise copy: maintain spacing after removal of redundant subtitles. */
 .plan-page .plan-heading{margin-bottom:20px}
 .data-help{margin:0 0 16px}
+.beta-feedback{margin:24px 0 8px;padding:16px;border:1px solid var(--surface-line);border-radius:16px}
+.beta-feedback h2{margin:0 0 8px}
+.beta-feedback textarea{width:100%;margin:0;resize:vertical}
 
 /* Determinate progress is displayed only after the generator reports real counts. */
 .generation-days{display:block;width:min(100%,280px);height:8px;margin:18px auto 12px;border:0;border-radius:8px;accent-color:var(--ink)}

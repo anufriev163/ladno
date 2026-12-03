@@ -20,6 +20,8 @@ const engine=engines.get(engineName);
 assert.ok(engine,'Expected chromium or webkit');
 
 const isolated=process.argv.includes('--isolated');
+const paused=process.argv.includes('--paused');
+assert.ok(!paused||isolated,'--paused requires --isolated');
 const stageConfig=isolated?await readFile(new URL('../wrangler.staging.toml',import.meta.url),'utf8'):'';
 const stageOrigin=stageConfig.match(/^STAGING_ORIGIN = "([^"]+)"$/m)?.[1];
 if(isolated)assert.ok(stageOrigin,'Build and configure the isolated frontend');
@@ -31,7 +33,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
  modules:true,scriptPath:fileURLToPath(new URL('../worker.mjs',import.meta.url)),
  compatibilityDate:'2025-09-01',cf:false,
  durableObjects:{MENU_QUOTA:{className:'MenuQuota',useSQLite:true},MENU_JOB:{className:'MenuJob',useSQLite:true}},
- bindings:{...(isolated?{STAGING_ORIGIN:stageOrigin,STAGING_AI_ENABLED:'true'}:{}),REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
+ bindings:{...(isolated?{STAGING_ORIGIN:stageOrigin,STAGING_AI_ENABLED:paused?'false':'true'}:{}),REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
  outboundService:async request=>{
   if(request.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'&&request.method==='POST'){
    verificationCalls++;return Response.json({success:true,hostname:new URL(origin).hostname,action:'menu'});
@@ -45,6 +47,24 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
  }
 }));
+
+async function checkBetaFeedback(page){
+ const feedback=page.getByRole('region',{name:'Обратная связь о бете'});
+ await feedback.waitFor();
+ const oldLength=trace.length;
+ await page.evaluate(()=>{window.copied=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copied.push(text)}}})});
+ await feedback.getByRole('button',{name:'Скопировать вопросы'}).click();
+ await feedback.getByText('Вопросы скопированы.').waitFor();
+ const copied=await page.evaluate(()=>window.copied);
+ assert.equal(copied.length,1);assert.match(copied[0],/без подсказок/);
+ assert.doesNotMatch(copied[0],/Молоко|4500|Без мяса|тестовая крупа/i);
+ await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('clipboard denied')}});
+ await feedback.getByRole('button',{name:'Скопировать вопросы'}).click();
+ await feedback.getByText('Выделили текст: скопируйте его вручную.').waitFor();
+ const field=feedback.getByRole('textbox',{name:'Шаблон отзыва'});
+ assert.equal(await field.inputValue(),copied[0]);assert.equal(await field.getAttribute('readonly'),'');
+ assert.equal(trace.length,oldLength);
+}
 
 const appUrl=origin+(isolated?'/':'/ladno/');
 const api=stageOrigin||'https://ladno.anufrievdenis1996-4f6.workers.dev';
@@ -109,27 +129,43 @@ try{
  await page.locator('[data-act="skip-week-preferences"]').click();
  await page.locator('#budget-amount').fill('4500');
  await page.locator('[data-act="next"]').click();
- await page.locator('#generation-status').waitFor();
- await page.waitForFunction(()=>{try{return JSON.parse(localStorage.getItem('ladno-server-job-v1'))?.confirmed===true}catch{return false}},null,{timeout:30000});
- const recovery=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-server-job-v1')));
- assert.equal(starts,1);assert.equal(lostStart,true);
- await page.reload({waitUntil:'domcontentloaded'});
- await page.locator('[data-act="resume-week"]').click();
- await page.locator('.plan-page .meal-open').first().waitFor({timeout:60000});
- const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
- assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
- await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
- assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,7);assert.equal(verificationCalls,1);assert.equal(unexpectedCalls,0);
- const afterAck=await mf.dispatchFetch((stageOrigin||'https://local.test')+'/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1'},body:JSON.stringify({token:recovery.token})});
- assert.equal(afterAck.status,404);
- for(const day of await page.locator('.week-day:not(:disabled)').all()){
-  await day.click();assert.equal(await page.locator('.meal-open').count(),3);
+ if(paused){
+  await page.getByRole('heading',{name:'подбор пока недоступен'}).waitFor();
+  await page.getByText('Анкета осталась на этом устройстве.',{exact:false}).waitFor();
+  assert.equal(starts,0);assert.equal(providerCalls,0);assert.equal(verificationCalls,0);
+  assert.equal(trace.filter(x=>x.method==='POST').length,0);
+  await page.getByRole('button',{name:'Открыть настройки'}).click();
+  await checkBetaFeedback(page);
+  await page.reload({waitUntil:'domcontentloaded'});
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).profileComplete),true);
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
+  console.log(JSON.stringify({browser:engineName,paused,profilePreserved:true,feedbackLocal:true,providerCalls},null,2));
+ }else{
+  await page.locator('#generation-status').waitFor();
+  await page.waitForFunction(()=>{try{return JSON.parse(localStorage.getItem('ladno-server-job-v1'))?.confirmed===true}catch{return false}},null,{timeout:30000});
+  const recovery=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-server-job-v1')));
+  assert.equal(starts,1);assert.equal(lostStart,true);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('[data-act="resume-week"]').click();
+  await page.locator('.plan-page .meal-open').first().waitFor({timeout:60000});
+  const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+  assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
+  await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
+  assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,7);assert.equal(verificationCalls,1);assert.equal(unexpectedCalls,0);
+  const afterAck=await mf.dispatchFetch((stageOrigin||'https://local.test')+'/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1'},body:JSON.stringify({token:recovery.token})});
+  assert.equal(afterAck.status,404);
+  for(const day of await page.locator('.week-day:not(:disabled)').all()){
+   await day.click();assert.equal(await page.locator('.meal-open').count(),3);
+  }
+  await page.locator('nav [data-val="shopping"]').click();
+  const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();
+  await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
+  await page.getByRole('button',{name:'Настройки',exact:true}).click();
+  if(isolated)await checkBetaFeedback(page);
+  else assert.equal(await page.getByRole('region',{name:'Обратная связь о бете'}).count(),0);
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
+  console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
  }
- await page.locator('nav [data-val="shopping"]').click();
- const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();
- await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
- assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
- console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
 }catch(error){
  console.error(JSON.stringify({trace,starts,acks,providerCalls,verificationCalls,unexpectedCalls,unexpectedBrowserHosts,pageErrors:errors,ui:page?await page.locator('main').innerText({timeout:3000}).catch(()=>null):null},null,2));
  throw error;

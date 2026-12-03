@@ -45,11 +45,12 @@ test('staging assets are separate, closed by default, and use only their own ori
 test('staging Worker refuses the production host and requests from other origins',async()=>{
  const env={STAGING_ORIGIN:stage,MENU_QUOTA:{},MENU_JOB:{},ANYMODEL_API_KEY:'synthetic',TURNSTILE_SITE_KEY:'synthetic',TURNSTILE_SECRET:'synthetic',SESSION_SIGNING_KEY:'synthetic'};
  const call=(host,origin,opts={})=>worker.fetch(new Request(host+'/version',origin?{headers:{Origin:origin}}:{}),{...env,...opts});
- const ready=await call(stage,null);assert.equal(ready.status,200);assert.equal((await ready.json()).ready,false);
- const enabled=await call(stage,stage,{STAGING_AI_ENABLED:'true'});assert.equal(enabled.headers.get('Access-Control-Allow-Origin'),stage);assert.equal((await enabled.json()).ready,true);
+ const paused=await call(stage,null);assert.equal(paused.status,200);
+ const pausedInfo=await paused.json();assert.equal(pausedInfo.ready,false);assert.equal(pausedInfo.stageStatus,'generation-paused');
+ const enabled=await call(stage,stage,{STAGING_AI_ENABLED:'true'});assert.equal(enabled.headers.get('Access-Control-Allow-Origin'),stage);const enabledInfo=await enabled.json();assert.equal(enabledInfo.ready,true);assert.equal(enabledInfo.stageStatus,undefined);
  const wrong=await call(stage,prod);assert.equal(wrong.status,403);assert.equal(wrong.headers.get('Access-Control-Allow-Origin'),null);
  for(const [host,origin,opts] of [[prodWorker,prod,{}],[stage,stage,{STAGING_ORIGIN:prod}],[stage,stage,{STAGING_ORIGIN:''}]]){
   const r=await call(host,origin,opts);assert.equal(r.status,503);assert.equal((await r.json()).code,'STAGING_ORIGIN_MISMATCH');
  }
- const standard=await call(prodWorker,prod,{STAGING_ORIGIN:undefined});assert.equal(standard.status,200);assert.equal(standard.headers.get('Access-Control-Allow-Origin'),prod);
+ const standard=await call(prodWorker,prod,{STAGING_ORIGIN:undefined});assert.equal(standard.status,200);assert.equal(standard.headers.get('Access-Control-Allow-Origin'),prod);assert.equal((await standard.json()).stageStatus,undefined);
 });
