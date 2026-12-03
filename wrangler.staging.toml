@@ -1,5 +1,5 @@
 name = "ladno-staging"
-main = "worker.mjs"
+main = "staging-worker.mjs"
 compatibility_date = "2025-09-01"
 workers_dev = false
 preview_urls = false
@@ -7,7 +7,9 @@ keep_vars = false
 
 [assets]
 directory = "./.staging-build"
-run_worker_first = ["/api/*", "/health", "/version"]
+binding = "ASSETS"
+html_handling = "none"
+run_worker_first = true
 
 [vars]
 STAGING_ORIGIN = "https://ladno-staging.anufrievdenis1996-4f6.workers.dev"

@@ -1869,7 +1869,7 @@ const betaFeedbackText=[
  'Если перезагрузили страницу, вернулись ли меню и отметки?',
  'На каком шаге возникла проблема? Что ожидали и что увидели?'
 ].join('\n');
-function betaFeedback(){return onStaging?'<section class="beta-feedback" aria-label="Обратная связь о бете"><h2>Отзыв о бете</h2><p class="small-note">Скопируйте вопросы, ответьте в чате, где получили приглашение, и отправьте сами. Приложение ничего не отправляет. Не прикладывайте анкету и личные данные.</p><button type="button" class="secondary" data-act="beta-copy">Скопировать вопросы</button><p class="small-note" role="status" data-beta-status></p><details class="info-details"><summary>Посмотреть вопросы</summary><textarea class="extraField" rows="8" aria-label="Шаблон отзыва" readonly>'+esc(betaFeedbackText)+'</textarea></details></section>':''}
+function betaFeedback(){return onStaging?'<section class="beta-feedback" aria-label="Обратная связь о бете"><h2>Отзыв о бете</h2><p class="small-note">Скопируйте вопросы, ответьте в чате, где получили приглашение, и отправьте сами. Приложение ничего не отправляет. Не прикладывайте анкету и личные данные.</p><button type="button" class="secondary" data-act="beta-copy">Скопировать вопросы</button><p class="small-note" role="status" data-beta-status></p><details class="info-details"><summary>Посмотреть вопросы</summary><textarea class="extraField" rows="8" aria-label="Шаблон отзыва" readonly>'+esc(betaFeedbackText)+'</textarea></details><form method="post" action="/beta/logout"><button type="submit" class="link">Выйти из беты</button></form></section>':''}
 async function copyBetaFeedback(button){
  if(!onStaging)return;
  const section=button.closest('.beta-feedback'),status=section.querySelector('[data-beta-status]');

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {createHash,randomBytes} from 'node:crypto';
 import {chromium,webkit} from 'playwright';
 import {Miniflare,Response,convertV4MiniflareOptions} from 'miniflare';
 import {fileURLToPath} from 'node:url';
@@ -27,13 +28,15 @@ const stageOrigin=stageConfig.match(/^STAGING_ORIGIN = "([^"]+)"$/m)?.[1];
 if(isolated)assert.ok(stageOrigin,'Build and configure the isolated frontend');
 const origin=stageOrigin||'https://anufriev163.github.io';
 const diagnosticKey='local-staging-diagnostic-key';
+const invite=randomBytes(18).toString('base64url'),inviteDigest=createHash('sha256').update(invite).digest('hex'),inviteKey=randomBytes(32).toString('base64url');
 let providerCalls=0,unexpectedCalls=0,verificationCalls=0,catalogCalls=0;
 // Wrangler 4.170 bundles Miniflare 5, whose constructor takes structured options.
 const mf=new Miniflare(convertV4MiniflareOptions({
- modules:true,scriptPath:fileURLToPath(new URL('../worker.mjs',import.meta.url)),
+ ...(isolated?{modulesRoot:fileURLToPath(new URL('../',import.meta.url)),modules:['staging-worker.mjs','worker.mjs'].map(file=>({type:'ESModule',path:fileURLToPath(new URL('../'+file,import.meta.url))}))}:{modules:true,scriptPath:fileURLToPath(new URL('../worker.mjs',import.meta.url))}),
+ ...(isolated?{assets:{directory:fileURLToPath(new URL('../.staging-build/',import.meta.url)),binding:'ASSETS',routerConfig:{has_user_worker:true},run_worker_first:true,assetConfig:{html_handling:'none'}}}:{}),
  compatibilityDate:'2025-09-01',cf:false,
  durableObjects:{MENU_QUOTA:{className:'MenuQuota',useSQLite:true},MENU_JOB:{className:'MenuJob',useSQLite:true}},
- bindings:{...(isolated?{STAGING_ORIGIN:stageOrigin,STAGING_AI_ENABLED:paused?'false':'true'}:{}),REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
+ bindings:{...(isolated?{STAGING_ORIGIN:stageOrigin,STAGING_AI_ENABLED:paused?'false':'true',BETA_INVITE_DIGESTS:inviteDigest,BETA_SIGNING_KEY:inviteKey}:{}),REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
  outboundService:async request=>{
   if(request.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'&&request.method==='POST'){
    verificationCalls++;return Response.json({success:true,hostname:new URL(origin).hostname,action:'menu'});
@@ -77,15 +80,21 @@ try{
  // No route.continue(): browser and Worker are isolated from real services.
  await context.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url()),method=request.method();
-  if(request.url()===appUrl&&method==='GET')return route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:html});
-  if(request.url()===(isolated?origin+'/catalog-prices.json':'https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json')&&method==='GET')return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin},body:catalog});
+  if(!isolated&&request.url()===appUrl&&method==='GET')return route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:html});
+  if(!isolated&&request.url()==='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json'&&method==='GET')return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin},body:catalog});
   if(url.origin!==api){if(isolated)unexpectedBrowserHosts.push(url.hostname);return route.abort()}
   const headers=await request.allHeaders();
   // Forward only the headers the application API needs. Avoid stale browser
   // content lengths, transfer encoding and host metadata in local dispatch.
   const forward={'CF-Connecting-IP':'203.0.113.1',...(isolated?(headers.origin?{Origin:headers.origin}:{}):{Origin:origin})};
-  for(const name of ['content-type','x-menu-session','access-control-request-method','access-control-request-headers'])if(headers[name])forward[name]=headers[name];
-  const response=await mf.dispatchFetch((stageOrigin||'https://local.test')+url.pathname+url.search,{method,headers:forward,...(method==='POST'?{body:request.postData()}: {})});
+  for(const name of ['content-type','cookie','x-menu-session','access-control-request-method','access-control-request-headers'])if(headers[name])forward[name]=headers[name];
+  // Intercepted WebKit requests omit HttpOnly Cookie from the exposed headers.
+  // The actual cookie is stored in this isolated same-origin browser context.
+  if(isolated&&engineName==='webkit'&&!forward.cookie){
+   const session=(await context.cookies(url.origin)).find(c=>c.name==='__Host-ladno-beta');
+   if(session)forward.cookie=session.name+'='+session.value;
+  }
+  const response=await mf.dispatchFetch((stageOrigin||'https://local.test')+url.pathname+url.search,{method,redirect:'manual',headers:forward,...(method==='POST'?{body:request.postData()}: {})});
   let code=null;try{const data=await response.clone().json();code=typeof data.code==='string'&&/^[A-Z_]{1,50}$/.test(data.code)?data.code:null}catch{}
   trace.push({method,path:url.pathname,status:response.status,code});
   if(url.pathname==='/api/jobs/start'&&method==='POST'){
@@ -94,6 +103,18 @@ try{
   }
   if(url.pathname==='/api/jobs/ack'&&method==='POST'){assert.equal(response.status,200);acks++}
   const responseHeaders=Object.fromEntries(response.headers);delete responseHeaders['content-length'];delete responseHeaders['content-encoding'];delete responseHeaders['transfer-encoding'];
+  // Playwright's WebKit route.fulfill cannot provide a 3xx. Keep the Worker
+  // status/cookie assertions and let the browser navigate normally from '/'.
+  if(isolated&&response.status===303&&['/beta/login','/beta/logout'].includes(url.pathname)){
+   assert.equal(responseHeaders.location,'/');
+   assert.match(responseHeaders['set-cookie'],/^__Host-ladno-beta=/);
+   const fields=responseHeaders['set-cookie'].match(/^([^=]+)=([^;]*); Path=\/; Max-Age=(\d+); Secure; HttpOnly; SameSite=Strict$/);
+   assert.ok(fields);
+   if(Number(fields[3])===0)await context.clearCookies({name:fields[1]});
+   else await context.addCookies([{name:fields[1],value:fields[2],url:url.origin,secure:true,httpOnly:true,sameSite:'Strict',expires:Math.floor(Date.now()/1000)+Number(fields[3])}]);
+   delete responseHeaders.location;delete responseHeaders['set-cookie'];
+   return route.fulfill({status:200,headers:{...responseHeaders,'content-type':'text/html; charset=utf-8'},body:'<!doctype html><meta http-equiv="refresh" content="0;url=/">'});
+  }
   return route.fulfill({status:response.status,headers:responseHeaders,body:Buffer.from(await response.arrayBuffer())});
  });
  page=await context.newPage();
@@ -102,7 +123,27 @@ try{
   // Stub only the external widget; the real app still obtains a signed session from Worker.
   window.turnstile={render(host,options){queueMicrotask(()=>options.callback('local-synthetic-turnstile-token'));return 'local-widget'},remove(){}};
  });
+ if(isolated){
+  for(const path of ['/index.html','/catalog-prices.json','/health','/version','/api/products?q=rice']){
+   const response=await mf.dispatchFetch(origin+path,{headers:{'Sec-Fetch-Mode':'navigate'}});
+   assert.equal(response.status,401,path+' '+(response.status!==401?await response.text():''));assert.match(response.headers.get('cache-control'),/no-store/);
+  }
+  const response=await mf.dispatchFetch(origin+'/api/jobs/start',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
+  assert.equal(response.status,401);
+ }
  await page.goto(appUrl);
+ if(isolated){
+  await page.getByRole('heading',{name:'Закрытая бета'}).waitFor();
+  const field=page.getByLabel('Код приглашения');
+  await field.fill('invalid');
+  await page.getByRole('button',{name:'Войти'}).click();
+  await page.getByRole('alert').getByText(/Код не подошёл/).waitFor();
+  await field.fill(invite);
+  await page.getByRole('button',{name:'Войти'}).click();
+  await page.getByRole('button',{name:'Начать',exact:true}).waitFor();
+  const session=(await context.cookies(origin)).find(c=>c.name==='__Host-ladno-beta');
+  assert.ok(session?.secure&&session.httpOnly);assert.equal(session.sameSite,'Strict');
+ }
  // Repeat the first-time mobile flow with empty storage, not a pre-completed profile.
  const next=()=>page.locator('[data-act="next"]').click();
  await page.getByRole('button',{name:'Начать',exact:true}).click();
@@ -133,7 +174,7 @@ try{
   await page.getByRole('heading',{name:'подбор пока недоступен'}).waitFor();
   await page.getByText('Анкета осталась на этом устройстве.',{exact:false}).waitFor();
   assert.equal(starts,0);assert.equal(providerCalls,0);assert.equal(verificationCalls,0);
-  assert.equal(trace.filter(x=>x.method==='POST').length,0);
+  assert.equal(trace.filter(x=>x.method==='POST'&&x.path.startsWith('/api/')).length,0);
   await page.getByRole('button',{name:'Открыть настройки'}).click();
   await checkBetaFeedback(page);
   await page.reload({waitUntil:'domcontentloaded'});
@@ -152,7 +193,7 @@ try{
   assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
   await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
   assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,7);assert.equal(verificationCalls,1);assert.equal(unexpectedCalls,0);
-  const afterAck=await mf.dispatchFetch((stageOrigin||'https://local.test')+'/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1'},body:JSON.stringify({token:recovery.token})});
+  const afterAck=await mf.dispatchFetch((stageOrigin||'https://local.test')+'/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1',...(isolated?{Cookie:(await context.cookies(origin)).map(c=>c.name+'='+c.value).join('; ')}:{})},body:JSON.stringify({token:recovery.token})});
   assert.equal(afterAck.status,404);
   for(const day of await page.locator('.week-day:not(:disabled)').all()){
    await day.click();assert.equal(await page.locator('.meal-open').count(),3);
@@ -165,6 +206,14 @@ try{
   else assert.equal(await page.getByRole('region',{name:'Обратная связь о бете'}).count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
   console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
+ }
+ if(isolated){
+  await page.locator('nav [data-val="settings"]').click();
+  await page.getByRole('button',{name:'Выйти из беты'}).click();
+  await page.getByRole('heading',{name:'Закрытая бета'}).waitFor();
+  assert.ok(!(await context.cookies(origin)).some(c=>c.name==='__Host-ladno-beta'));
+  assert.ok(trace.some(x=>x.path==='/beta/logout'&&x.status===303));
+  console.log('Invite gate: private assets and API, invalid code rejected, login, reload, logout');
  }
 }catch(error){
  console.error(JSON.stringify({trace,starts,acks,providerCalls,verificationCalls,unexpectedCalls,unexpectedBrowserHosts,pageErrors:errors,ui:page?await page.locator('main').innerText({timeout:3000}).catch(()=>null):null},null,2));
