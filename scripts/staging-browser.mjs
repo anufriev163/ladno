@@ -278,9 +278,26 @@ try{
   for(const day of await page.locator('.week-day:not(:disabled)').all()){
    await day.click();assert.equal(await page.locator('.meal-open').count(),3);
   }
-  await page.locator('nav [data-val="shopping"]').click();
-  const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();
+  await page.getByRole('button',{name:'К списку покупок',exact:true}).click();
+  const checkbox=page.locator('input[data-check="oats"]');
+  const remaining=page.getByRole('button',{name:'Осталось купить',exact:true});
+  const all=page.getByRole('button',{name:'Все продукты',exact:true});
+  await remaining.click();
+  assert.equal(await remaining.getAttribute('aria-pressed'),'true');
+  await checkbox.focus();
+  await checkbox.check();
+  assert.equal(await checkbox.isVisible(),false);
+  assert.notEqual(await page.evaluate(()=>document.activeElement?.dataset.check),'oats');
+  assert.match(await page.locator('.check-count').innerText(),/^1 из /);
+  await all.click();
+  assert.equal(await checkbox.isVisible(),true);assert.equal(await checkbox.isChecked(),true);
   await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
+  await remaining.click();assert.equal(await checkbox.isVisible(),false);
+  while(await page.locator('.grocery:not([hidden]) input[data-check]').count()){
+   await page.locator('.grocery:not([hidden]) input[data-check]').first().check();
+  }
+  await page.getByText('Всё куплено.',{exact:false}).waitFor();
+  await all.click();assert.equal(await checkbox.isVisible(),true);
   await page.getByRole('button',{name:'Настройки',exact:true}).click();
   if(isolated)await checkBetaFeedback(page);
   else assert.equal(await page.getByRole('region',{name:'Обратная связь о бете'}).count(),0);
