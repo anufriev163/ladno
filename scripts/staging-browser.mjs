@@ -152,7 +152,7 @@ try{
   await page.getByRole('alert').getByText(/Код не подошёл/).waitFor();
   await field.fill(invite);
   await page.getByRole('button',{name:'Войти'}).click();
-  await page.getByRole('button',{name:'Начать',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Собрать меню',exact:true}).waitFor();
   if(paused){
    const before=trace.length;
    await page.waitForFunction(()=>localStorage.getItem('ladno-v1')!==null);
@@ -178,7 +178,7 @@ try{
    assert.deepEqual(await mainState(),untouched);
    assert.deepEqual(trace.slice(before).filter(x=>x.path.startsWith('/api/')),[]);
    await page.getByRole('link',{name:'К приложению',exact:false}).click();
-   await page.getByRole('button',{name:'Начать',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Собрать меню',exact:true}).waitFor();
    console.log('Offline demo: 21 meals, recipes, package counts, saved checks, no profile/API');
   }
   const session=(await context.cookies(origin)).find(c=>c.name==='__Host-ladno-beta');
@@ -186,8 +186,9 @@ try{
  }
  // Repeat the first-time mobile flow with empty storage, not a pre-completed profile.
  const next=()=>page.locator('[data-act="next"]').click();
- await page.getByRole('button',{name:'Начать',exact:true}).click();
+ await page.getByRole('button',{name:'Собрать меню',exact:true}).click();
  await page.getByRole('heading',{name:'На сколько человек готовим?'}).waitFor();
+ await page.getByText('Профиль · один раз',{exact:true}).waitFor();
  await next();
  await page.locator('[data-key="healthRestriction"][data-val="Нет"]').click();
  await next();
@@ -208,6 +209,7 @@ try{
  await scheduleHeading.waitFor();
  await page.reload({waitUntil:'domcontentloaded'});
  await scheduleHeading.waitFor();
+ await page.getByText('Эта неделя',{exact:true}).waitFor();
  assert.equal(starts,0);
  await next();
  if(isolated){
@@ -233,6 +235,7 @@ try{
  }else{
   await page.locator('#generation-status').waitFor();
   await page.waitForFunction(()=>{try{return JSON.parse(localStorage.getItem('ladno-server-job-v1'))?.confirmed===true}catch{return false}},null,{timeout:30000});
+  await page.getByText('Можно закрыть вкладку.',{exact:false}).waitFor();
   const recovery=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-server-job-v1')));
   assert.equal(starts,1);assert.equal(lostStart,true);
   await page.reload({waitUntil:'domcontentloaded'});
@@ -332,6 +335,13 @@ try{
   assert.equal(trace.length,offlineTraceLength);
   await context.setOffline(false);
   await page.locator('[data-connection-status]').waitFor({state:'detached'});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  assert.ok(await page.evaluate(()=>{
+   const first=document.querySelector('.grocery:not([hidden]) .itemname')?.getBoundingClientRect();
+   const bar=document.querySelector('.tabbar')?.getBoundingClientRect();
+   return first&&bar&&first.bottom<=bar.top;
+  }),'A grocery name is visible before scrolling');
+
   await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
   await remaining.click();assert.equal(await checkbox.isVisible(),false);
   while(await page.locator('.grocery:not([hidden]) input[data-check]').count()){

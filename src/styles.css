@@ -694,3 +694,30 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 @media(hover:hover) and (pointer:fine){.plan-shopping-link:hover{background:#3a5225}.shopping-filter button:not([aria-pressed="true"]):hover{background:#e5eedc}}
 
 .connection-notice{margin:0 0 var(--s4)}
+
+/* Make the list useful without scrolling through a full budget dashboard. */
+.quiz-phase{margin:0 0 9px;color:#425b2c;font-size:.8125rem;font-weight:700}
+.progress i{background:#527620}
+#app>.quiz-content+.footer .primary:not(:disabled){background:#293d18;border-color:#293d18;color:#fff}
+#app>.quiz-content+.footer .primary:not(:disabled):hover{background:#3a5225}
+@media(min-width:960px){.plan-shopping-link{max-width:320px}}
+@media(max-width:599px){
+ #app:has(>.tabbar)>main.shopping-page{padding-top:12px}
+ .shopping-heading{margin-bottom:10px}
+ .shopping-page .shopping-layout{gap:12px}
+ .shopping-page .shopping-summary{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:center;gap:6px 12px;padding:12px 14px;border-radius:16px}
+ .shopping-page .shopping-total{gap:2px;min-width:0}
+ .shopping-page .shopping-total>small,.shopping-page .shopping-budget-row>span{font-size:.77rem}
+ .shopping-page .shopping-total .amount{font-size:clamp(1.3rem,6.1vw,1.85rem);overflow-wrap:anywhere}
+ .shopping-page .shopping-summary .shopping-budget-row{border:0;border-left:1px solid var(--surface-line);margin:0;padding:0 0 0 10px;display:grid;gap:0;align-content:center;overflow-wrap:anywhere}
+ .shopping-page .shopping-summary .budget-note,.shopping-page .shopping-summary .small-note{grid-column:1/-1;margin:0;font-size:.8125rem}
+ .shopping-items .allergy-shopping-note{margin-bottom:8px;font-size:.8125rem}
+ .shopping-items .checklist-heading{margin-bottom:8px}
+ .shopping-progress{margin-bottom:10px}
+ .shopping-filter{margin-bottom:10px}
+}
+@media(max-width:359px){
+ .quiz-content .panel.row:has(>.counter){display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center}
+ .quiz-content .panel.row>.counter{gap:4px}
+ .quiz-content .panel.row>.counter button{width:44px;height:44px;flex-basis:44px}
+}
