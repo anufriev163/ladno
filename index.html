@@ -1965,9 +1965,8 @@ async function copyBetaFeedback(button){
   status.textContent='Вопросы скопированы.';
  }catch{
   section.querySelector('details').open=true;
-  const field=section.querySelector('textarea');
-  field.focus();field.select();
-  status.textContent='Выделили текст: скопируйте его вручную.';
+  // Do not move focus into a text field on mobile: native selection can block navigation.
+  status.textContent='Вопросы открыты. Выделите текст и скопируйте вручную.';
  }
 }
 function settingsScreen(){app.innerHTML=head(false)+'<main class="tab-content narrow-page"><h1>настройки</h1><button class="settings-row" data-act="view" data-val="quiz">изменить анкету <span aria-hidden="true">›</span></button><button class="settings-row" data-act="budget-edit">бюджет <span class="settings-value">'+money(s.budget)+' ›</span></button><button class="settings-row optional-setting" data-act="view" data-val="profile">профиль питания <span aria-hidden="true">›</span></button>'+(STAGING_ORIGIN?'':'<a class="settings-row" href="api-check.html">проверка ИИ <span aria-hidden="true">›</span></a>')+'<div class="local-price-settings">'+(s.storeChoices.length?priceEditorMarkup(Object.keys(food).filter(k=>baseFoodIds.has(k)||customAllowed(k)).map(k=>({k}))):'<p class="small-note">Для своих цен сначала выберите магазин в анкете.</p>')+'</div><h2>данные на устройстве</h2><p class="small-note">анкета, меню и покупки хранятся в браузере без синхронизации.</p><details class="info-details data-help"><summary>о хранении данных</summary><p>копия содержит анкету и свои цены, но не меню и серверные ключи. храните файл безопасно. серверный подбор доступен с того же браузера и подключения.</p></details><button class="settings-row" data-act="export-data">выгрузить данные <span aria-hidden="true">›</span></button><label class="settings-row">восстановить анкету из файла <input type="file" id="backup-import" accept=".json,application/json" aria-label="Восстановить анкету из файла"></label><button class="settings-row" data-act="delete-data">удалить локальные данные <span aria-hidden="true">›</span></button>'+betaFeedback()+'</main>'+navigation()}

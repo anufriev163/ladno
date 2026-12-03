@@ -70,9 +70,10 @@ async function checkBetaFeedback(page){
  assert.doesNotMatch(copied[0],/Молоко|4500|Без мяса|тестовая крупа/i);
  await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('clipboard denied')}});
  await feedback.getByRole('button',{name:'Скопировать вопросы'}).click();
- await feedback.getByText('Выделили текст: скопируйте его вручную.').waitFor();
+ await feedback.getByText('Вопросы открыты. Выделите текст и скопируйте вручную.').waitFor();
  const field=feedback.getByRole('textbox',{name:'Шаблон отзыва'});
- assert.equal(await field.inputValue(),copied[0]);assert.equal(await field.getAttribute('readonly'),'');
+ assert.equal(await field.inputValue(),copied[0]);
+ assert.equal(await field.evaluate(el=>el===document.activeElement),false);assert.equal(await field.getAttribute('readonly'),'');
  assert.equal(trace.length,oldLength);
 }
 
@@ -338,8 +339,7 @@ try{
   console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,pilot,recover,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
  }
  if(isolated){
-  // Both branches already opened Settings. Do not click its active tab
-  // again after the feedback fallback has focused the readonly field.
+  // Both branches already opened Settings.
   await page.getByRole('heading',{name:'настройки',exact:true}).waitFor();
   await page.getByRole('button',{name:'Выйти из беты'}).click();
   await page.getByRole('heading',{name:'Закрытая бета'}).waitFor();
