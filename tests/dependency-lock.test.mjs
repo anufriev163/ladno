@@ -28,8 +28,19 @@ test('paid production deployment uses only the locally audited and locked Wrangl
  const audit = smoke.indexOf('run: npm audit --audit-level=high');
  const install = smoke.indexOf('run: npm ci --ignore-scripts --no-audit --no-fund');
  const deploy = smoke.indexOf('./node_modules/.bin/wrangler versions upload');
- assert.ok(audit >= 0 && audit < install && install < deploy);
+ const dryRun = smoke.indexOf('./node_modules/.bin/wrangler deploy --dry-run --config wrangler.toml --name ladno --outdir');
+ const token = smoke.indexOf('CLOUDFLARE_API_TOKEN:');
+ assert.ok(audit >= 0 && audit < install && install < dryRun && dryRun < token && token < deploy);
  assert.match(smoke, /\.\/node_modules\/\.bin\/wrangler versions deploy/);
  assert.doesNotMatch(smoke, /npx\s+.*wrangler/);
  assert.match(smoke, /if: github\.ref == 'refs\/heads\/main' && inputs\.deploy == true/);
+});
+
+test('branch preflight bundles the same production Worker without secrets or a deploy', () => {
+ const preflight = readFileSync(new URL('../.github/workflows/infrastructure-preflight.yml', import.meta.url), 'utf8');
+ const smoke = readFileSync(new URL('../.github/workflows/ai-smoke.yml', import.meta.url), 'utf8');
+ const bundle = file => file.split('\n').filter(line => line.includes('wrangler deploy --dry-run'));
+ assert.equal(bundle(preflight).length, 1);
+ assert.deepEqual(bundle(preflight), bundle(smoke));
+ assert.doesNotMatch(preflight, /secrets\.|wrangler (?:versions |deploy (?!\-\-dry-run))/);
 });
