@@ -664,3 +664,5 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .shopping-filter{display:flex;flex-wrap:wrap;gap:var(--s2);margin:0 0 var(--s4)}
 .shopping-filter button{flex:1 1 auto;min-height:44px;padding:var(--s2) var(--s3)}
 .shopping-filter button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+
+.connection-notice{margin:0 0 var(--s4)}

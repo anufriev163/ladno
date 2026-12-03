@@ -302,6 +302,9 @@ try{
   await page.getByRole('button',{name:'Назад',exact:true}).click();
   await page.getByRole('heading',{name:'Меню на неделю',exact:true}).waitFor();
   assert.equal(await page.locator('.week-day[aria-pressed="true"]').innerText(),selectedDay);
+  const offlineTraceLength=trace.length;
+  await context.setOffline(true);
+  await page.getByText('Нет интернета.',{exact:false}).waitFor();
   await page.getByRole('button',{name:'К списку покупок',exact:true}).click();
   await assertFit('Shopping list');
   const checkbox=page.locator('input[data-check="oats"]');
@@ -326,6 +329,9 @@ try{
   await page.getByRole('button',{name:'Скопировать список',exact:true}).click();
   assert.ok((await page.evaluate(()=>window.copiedGroceries)).includes('✓ '+firstProduct+' — '));
   assert.equal(await checkbox.isVisible(),true);assert.equal(await checkbox.isChecked(),true);
+  assert.equal(trace.length,offlineTraceLength);
+  await context.setOffline(false);
+  await page.locator('[data-connection-status]').waitFor({state:'detached'});
   await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
   await remaining.click();assert.equal(await checkbox.isVisible(),false);
   while(await page.locator('.grocery:not([hidden]) input[data-check]').count()){

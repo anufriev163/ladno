@@ -664,6 +664,8 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .shopping-filter{display:flex;flex-wrap:wrap;gap:var(--s2);margin:0 0 var(--s4)}
 .shopping-filter button{flex:1 1 auto;min-height:44px;padding:var(--s2) var(--s3)}
 .shopping-filter button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+
+.connection-notice{margin:0 0 var(--s4)}
 </style></head><body><div id="app"></div><script>
 'use strict';
 const days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'], fullDays=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
@@ -1988,10 +1990,30 @@ function render(){syncCustomProducts();syncCustomGuards();normalizeRecipeRoute()
  if(opening&&!sheetWasOpen)sheetOpener=oldFocus;renderContent();
  if(!app.querySelector)return;
  syncStorageNotice();
+ syncConnectionNotice();
  const pantryDetails=app.querySelector('#pantry-details');if(pantryDetails&&keepPantryOpen)pantryDetails.open=true;
  const overlay=app.querySelector('.sheet-backdrop');if(overlay){app.appendChild(overlay);for(const el of app.children){if(el!==overlay){el.inert=true;el.setAttribute('aria-hidden','true')}}document.body.classList.add('sheet-open');if(!sheetWasOpen)setFocus(overlay.querySelector('h2'));else setFocus(findFocus(oldFocus)||overlay.querySelector('h2'))}
  else{document.body.classList.remove('sheet-open');if(sheetWasOpen){setFocus(findFocus(sheetOpener)||app.querySelector('h1'));sheetOpener=null}else if(route!==renderedRoute)setFocus(app.querySelector('h1'));else setFocus(findFocus(oldFocus))}
  sheetWasOpen=!!overlay;renderedRoute=route;syncViewport();
+}
+function syncConnectionNotice(){
+ const main=app.querySelector?.('main');
+ if(!main||typeof navigator==='undefined')return;
+ let notice=main.querySelector('[data-connection-status]');
+ if(navigator.onLine!==false){if(notice)notice.remove();return}
+ if(!notice){
+  notice=document.createElement('p');notice.className='notice connection-notice';
+  notice.setAttribute('data-connection-status','');notice.setAttribute('role','status');
+  main.prepend(notice);
+ }
+ const message=s.plan.length&&['plan','recipe','shopping'].includes(s.view)?
+  'Нет интернета. Сохранённое меню и покупки доступны в этой вкладке. Для нового подбора нужна связь.':
+  'Нет интернета. Подбор меню требует связи. Не закрывайте вкладку.';
+ if(notice.textContent!==message)notice.textContent=message;
+}
+if(window.addEventListener){
+ window.addEventListener('offline',syncConnectionNotice);
+ window.addEventListener('online',syncConnectionNotice);
 }
 let barObserver=null,observedBar=null;
 function resetViewportObserver(){if(barObserver)barObserver.disconnect();barObserver=null;observedBar=null}
