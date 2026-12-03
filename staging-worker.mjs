@@ -1,4 +1,4 @@
-import backend from './worker.mjs';
+import backend,{stagingPilotOnly} from './worker.mjs';
 export {MenuQuota,MenuJob} from './worker.mjs';
 
 const COOKIE='__Host-ladno-beta';
@@ -102,12 +102,12 @@ async function route(request,env,ctx){
   return Response.json({code:'BETA_INVITE_REQUIRED'},{status:401});
  }
  if(path.startsWith('/api/')||path==='/version'||path==='/health'){
-  if(env.STAGING_PILOT_ID!==undefined){
+  if(stagingPilotOnly(env)){
    const owner=env.STAGING_PILOT_INVITE_DIGEST;
    // Other invitees can still see the stage and catalog, but never start this paid pilot.
    if(!DIGEST.test(owner||'')||owner!==digest){
     if(path.startsWith('/api/jobs/')||path==='/api/menu'||path==='/api/session')return Response.json({code:'PILOT_OWNER_ONLY'},{status:403});
-    if(path==='/version'||path==='/health')return backend.fetch(request,{...env,STAGING_AI_ENABLED:'false'},ctx);
+    if(path==='/version'||path==='/health')return backend.fetch(request,{...env,STAGING_AI_ENABLED:'false',STAGING_PILOT_ID:undefined},ctx);
    }
   }
   return backend.fetch(request,env,ctx);

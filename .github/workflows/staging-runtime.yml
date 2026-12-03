@@ -28,6 +28,7 @@ jobs:
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated --paused
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated --pilot
+      - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated --recover
       - if: matrix.browser == 'chromium'
         env:
           WRANGLER_SEND_METRICS: "false"

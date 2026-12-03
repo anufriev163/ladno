@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 const workerSource=readFileSync(new URL('../worker.mjs',import.meta.url),'utf8');
-const {recentCombinations:serverHistory,validateGenerated,validInput,jobPart,mergeJobPart}=new Function(workerSource.replaceAll('export class ','class ').replace('export default {','const worker={')+'\nreturn {recentCombinations,validateGenerated,validInput,jobPart,mergeJobPart};')();
+const {recentCombinations:serverHistory,validateGenerated,validInput,jobPart,mergeJobPart}=new Function(workerSource.replaceAll('export class ','class ').replace('export const stagingPilotOnly','const stagingPilotOnly').replace('export default {','const worker={')+'\nreturn {recentCombinations,validateGenerated,validInput,jobPart,mergeJobPart};')();
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults:1,budget:4500,days:[0,1,2,3,4,5,6],meals:['Завтрак','Обед','Ужин'],equipment:['Плита'],diet:'Без ограничений',allergies:[],dislikes:[],style:'Разнообразие'};

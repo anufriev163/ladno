@@ -23,6 +23,8 @@ assert.ok(engine,'Expected chromium or webkit');
 const isolated=process.argv.includes('--isolated');
 const paused=process.argv.includes('--paused');
 const pilot=process.argv.includes('--pilot');
+const recover=process.argv.includes('--recover');
+assert.ok(!recover||isolated&&!pilot&&!paused,'--recover requires a simulated isolated non-pilot');
 assert.ok(!pilot||isolated&&!paused,'--pilot requires an active isolated build');
 assert.ok(!paused||isolated,'--paused requires --isolated');
 const stageConfig=isolated?await readFile(new URL('../wrangler.staging.toml',import.meta.url),'utf8'):'';
@@ -32,6 +34,7 @@ const origin=stageOrigin||'https://anufriev163.github.io';
 const diagnosticKey='local-staging-diagnostic-key';
 const invite=randomBytes(18).toString('base64url'),inviteDigest=createHash('sha256').update(invite).digest('hex'),inviteKey=randomBytes(32).toString('base64url');
 let providerCalls=0,unexpectedCalls=0,verificationCalls=0,catalogCalls=0;
+const attempts=[];let failSixth=recover;
 // Wrangler 4.170 bundles Miniflare 5, whose constructor takes structured options.
 const mf=new Miniflare(convertV4MiniflareOptions({
  ...(isolated?{modulesRoot:fileURLToPath(new URL('../',import.meta.url)),modules:['staging-worker.mjs','worker.mjs'].map(file=>({type:'ESModule',path:fileURLToPath(new URL('../'+file,import.meta.url))}))}:{modules:true,scriptPath:fileURLToPath(new URL('../worker.mjs',import.meta.url))}),
@@ -48,7 +51,9 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   }
   if(request.url!=='https://anymodel.org/v1/chat/completions'||request.method!=='POST'){unexpectedCalls++;return new Response('Blocked external request',{status:503})}
   const body=await request.json();assert.equal(body.model,isolated?'ds/deepseek-v4.1-flash':'claude-haiku-5-5');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
-  providerCalls++;await delay(1200);
+  const day=JSON.parse(body.messages[1].content).profile.days[0];
+  attempts.push(day);providerCalls++;await delay(1200);
+  if(failSixth&&day===5)return Response.json({}, {status:503});
   return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
  }
 }));
@@ -219,11 +224,34 @@ try{
   assert.equal(starts,1);assert.equal(lostStart,true);
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('[data-act="resume-week"]').click();
+  if(recover){
+   const retry=page.locator('[data-act="retry-server-job"]');
+   await retry.waitFor({timeout:60000});
+   await page.locator('nav [data-val="plan"]').click();
+   const preview=page.getByRole('region',{name:'Готовые дни меню'});
+   await preview.getByRole('heading',{name:'Готово 5 из 7 дней'}).waitFor();
+   assert.equal(await preview.locator('details').count(),5);
+   await preview.locator('summary').first().click();
+   await preview.getByText('Завтрак · Блюдо',{exact:true}).waitFor();
+   await page.locator('nav [data-val="shopping"]').click();
+   const partialShopping=page.getByRole('region',{name:'Покупки по готовым дням'});
+   await partialShopping.getByText('Это не итог на неделю.',{exact:false}).waitFor();
+   assert.ok(await partialShopping.locator('li').count()>0);
+   assert.deepEqual(attempts,[0,1,2,3,4,5,5,5]);
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).plan.length),0);
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.locator('[data-act="resume-week"]').click();
+   await partialShopping.waitFor({timeout:20000});
+   assert.equal(providerCalls,8);
+   await page.locator('nav [data-val="plan"]').click();
+   failSixth=false;
+   await retry.click();
+  }
   await page.locator('.plan-page .meal-open').first().waitFor({timeout:60000});
   const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
   assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
   await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
-  assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,7);assert.equal(verificationCalls,1);assert.equal(unexpectedCalls,0);
+  assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,recover?10:7);if(recover)assert.deepEqual(attempts,[0,1,2,3,4,5,5,5,5,6]);assert.equal(verificationCalls,recover?2:1);assert.equal(unexpectedCalls,0);
   const afterAck=await mf.dispatchFetch((stageOrigin||'https://local.test')+'/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1',...(isolated?{Cookie:(await context.cookies(origin)).map(c=>c.name+'='+c.value).join('; ')}:{})},body:JSON.stringify({token:recovery.token})});
   assert.equal(afterAck.status,404);
   if(pilot){
@@ -248,7 +276,7 @@ try{
   if(isolated)await checkBetaFeedback(page);
   else assert.equal(await page.getByRole('region',{name:'Обратная связь о бете'}).count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
-  console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,pilot,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
+  console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,pilot,recover,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
  }
  if(isolated){
   await page.locator('nav [data-val="settings"]').click();

@@ -652,3 +652,10 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .storage-warning{border:1px solid var(--control);border-radius:var(--radius);padding:16px;margin:0 0 20px;max-width:100%;text-align:left;background:#fff}
 .storage-warning p{margin:0 0 12px;color:var(--ink);overflow-wrap:anywhere}
 .storage-warning .secondary{min-height:44px}
+
+.job-preview:not(:empty){width:min(100%,560px);margin:18px auto 0;text-align:left}
+.job-result-preview h2{margin:0 0 8px}
+.job-result-preview ul{padding-inline-start:24px}
+.job-preview-recipe{padding-block:8px}
+.job-preview-recipe p{margin:3px 0}
+.loading{flex-direction:column}

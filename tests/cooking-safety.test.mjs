@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../worker.mjs',import.meta.url),'utf8');
-const {renderCookingSteps,safeDefaultSteps,expandedCatalog}=new Function(source.replaceAll('export class ','class ').replace('export default {','const worker={')+'\nreturn {renderCookingSteps,safeDefaultSteps,expandedCatalog};')();
+const {renderCookingSteps,safeDefaultSteps,expandedCatalog}=new Function(source.replaceAll('export class ','class ').replace('export const stagingPilotOnly','const stagingPilotOnly').replace('export default {','const worker={')+'\nreturn {renderCookingSteps,safeDefaultSteps,expandedCatalog};')();
 const catalog={chicken:{name:'Курица'},tomato:{name:'Помидор'},egg:{name:'Яйцо'},flour:{name:'Мука'}};
 const step=(action,...ids)=>({action,ids});
 const run=(steps,ingredients={chicken:100,tomato:80})=>renderCookingSteps({steps},catalog,ingredients,['Плита']);

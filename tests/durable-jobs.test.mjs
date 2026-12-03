@@ -5,7 +5,7 @@ import worker,{MenuJob,MenuQuota} from '../worker.mjs';
 
 const origin='https://anufriev163.github.io';
 const source=readFileSync(new URL('../worker.mjs',import.meta.url),'utf8');
-const {jobInput,jobPart,jobCost,mergeJobPart,validInput}=new Function(source.replaceAll('export class ','class ').replace('export default {','const worker={')+'\nreturn {jobInput,jobPart,jobCost,mergeJobPart,validInput};')();
+const {jobInput,jobPart,jobCost,mergeJobPart,validInput}=new Function(source.replaceAll('export class ','class ').replace('export const stagingPilotOnly','const stagingPilotOnly').replace('export default {','const worker={')+'\nreturn {jobInput,jobPart,jobCost,mergeJobPart,validInput};')();
 function memory(){
  const map=new Map();let alarm=null;
  let tail=Promise.resolve();
@@ -115,22 +115,27 @@ test('public job routes require signed session to start and hash the recovery to
 });
 
 test('one explicit retry resumes a failed job without regenerating validated days',async t=>{
- const storage=memory(),env=envWithQuota();let calls=0,fail=true;
- t.mock.method(globalThis,'fetch',async()=>{
+ const storage=memory(),env=envWithQuota();const attempts=[];let calls=0,fail=true;
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{
+  const request=JSON.parse(options.body);attempts.push(JSON.parse(request.messages[1].content).profile.days[0]);
   calls++;
-  if(fail&&calls>2)return Response.json({}, {status:503});
+  if(fail&&calls>5)return Response.json({}, {status:503});
   return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
  });
  const job=new MenuJob({storage},env);
  await jobCall(job,'start',{payload:jobInput(fixture())});
- for(let i=0;i<5;i++)await tick(job,storage);
+ for(let i=0;i<8;i++)await tick(job,storage);
  let state=await (await jobCall(job,'status')).json();
- assert.equal(state.status,'failed');assert.equal(state.done,2);assert.equal(state.canRetry,true);assert.equal(calls,5);
- assert.equal((await jobCall(job,'retry')).status,202);
+ assert.equal(state.status,'failed');assert.equal(state.done,5);assert.equal(state.canRetry,true);assert.equal(calls,8);
+ const partial=state.partial;
+ assert.equal(partial.plan.length,15);assert.equal(state.result,undefined);
+ const retried=await jobCall(job,'retry');
+ assert.equal(retried.status,202);assert.deepEqual((await retried.json()).partial,partial);
  fail=false;
- for(let i=2;i<7;i++)await tick(job,storage);
+ for(let i=5;i<7;i++)await tick(job,storage);
  state=await (await jobCall(job,'status')).json();
  assert.equal(state.status,'done');assert.equal(state.done,7);assert.equal(calls,10);
+ assert.deepEqual(attempts,[0,1,2,3,4,5,5,5,5,6]);assert.deepEqual(state.result.plan.slice(0,15),partial.plan);assert.equal(state.partial,undefined);
  assert.equal((await jobCall(job,'retry')).status,409);
 });
 test('diagnostic jobs use a separate namespace and reserve only diagnostic quota',async t=>{
@@ -274,4 +279,31 @@ test('pausing after the first day stops scheduled pilot requests',async t=>{
  const state=await (await jobCall(paused,'status')).json();
  assert.equal(state.code,'STAGING_PAUSED');
  assert.equal(state.canRetry,false);
+});
+
+test('paused owner pilot can read five validated days without arming another provider call',async t=>{
+ const calls=provider(t),storage=memory(),active=pilotEnv();
+ const rawToken=token,hashed=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(rawToken))).toString('hex');
+ const job=new MenuJob({storage},active);
+ await jobCall(job,'start',{token:hashed,payload:jobInput(fixture())});
+ for(let i=0;i<5;i++)await tick(job,storage);
+ const expected=(await storage.get('job')).accepted;
+ const paused={...active,ANYMODEL_API_KEY:undefined,STAGING_AI_ENABLED:'false',STAGING_PILOT_ONLY:'true',REQUIRE_TURNSTILE:'true',
+  TURNSTILE_SITE_KEY:'synthetic-site-key',TURNSTILE_SECRET:'synthetic-secret',SESSION_SIGNING_KEY:'synthetic-signing-key-not-for-production'};
+ const instance=new MenuJob({storage},paused);
+ paused.MENU_JOB={idFromName:name=>{assert.equal(name,'pilot|'+active.STAGING_PILOT_ID);return name},get:()=>({fetch:(url,opts)=>instance.fetch(new Request(url,opts))})};
+ const call=(action,body={token:rawToken},overrides={})=>worker.fetch(new Request(active.STAGING_ORIGIN+'/api/jobs/'+action,{method:'POST',headers:{Origin:active.STAGING_ORIGIN,'Content-Type':'application/json'},body:JSON.stringify(body)}),{...paused,...overrides});
+ await storage.deleteAlarm();
+ const response=await call('status');
+ assert.equal(response.status,200);
+ const snapshot=await response.json();assert.equal(snapshot.done,5);assert.deepEqual(snapshot.partial,expected);assert.equal(snapshot.result,undefined);
+ assert.equal(await storage.getAlarm(),null);
+ assert.equal((await call('status',{token:otherToken})).status,404);
+ for(const action of ['start','retry','ack','cancel'])assert.equal((await call(action)).status,503);
+ assert.equal((await call('status',{token:rawToken},{STAGING_PILOT_ID:undefined,STAGING_AI_ENABLED:'true'})).status,503);
+ await instance.alarm();
+ const terminal=await (await call('status')).json();
+ assert.equal(terminal.code,'STAGING_PAUSED');assert.equal(terminal.canRetry,false);
+ assert.deepEqual(terminal.partial,expected);assert.equal((await storage.get('job')).base,null);
+ assert.equal(calls(),5);
 });

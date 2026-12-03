@@ -466,18 +466,19 @@ function mergeJobPart(base,accepted,raw,part){
  return combined;
 }
 const pilotId=env=>/^[a-f0-9]{32}$/.test(env.STAGING_PILOT_ID||'')?env.STAGING_PILOT_ID:'';
+export const stagingPilotOnly=env=>env.STAGING_PILOT_ONLY==='true'||env.STAGING_PILOT_ID!==undefined;
 const PILOT_MAX_CALLS=10;
 // Expose only fixed diagnostic codes for the owner-only pilot, never upstream response text.
 const PILOT_FAILURE_CODES=new Set(['TIMEOUT','PROVIDER_NETWORK','PROVIDER_LIMIT','PROVIDER_HTTP','PROVIDER_RESPONSE','MODEL_PLAN','MODEL_TRUNCATED','MODEL_EMPTY','MODEL_JSON','DIVERSITY','BUDGET','PORTION','RECIPE_COMPOSITION']);
 function jobPublic(j){
- return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.status==='failed'?{canRetry:!!j.base&&(j.manualRetries||0)<1}:{}),...(j.pilot&&j.status==='failed'&&PILOT_FAILURE_CODES.has(j.failureReason)?{failureReason:j.failureReason}:{}),...(j.status==='done'?{result:j.accepted}:{})};
+ return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.status==='failed'?{canRetry:!j.pilot&&!!j.base&&(j.manualRetries||0)<1}:{}),...(j.pilot&&j.status==='failed'&&PILOT_FAILURE_CODES.has(j.failureReason)?{failureReason:j.failureReason}:{}),...(j.status==='done'?{result:j.accepted}:j.next>0&&j.accepted?{partial:j.accepted}:{})};
 }
 // One active job per pseudonymous IP; token is a random 256-bit capability
 // held in the browser. No raw IP or optional biometric fields are persisted.
 export class MenuJob {
  constructor(ctx,env){this.ctx=ctx;this.env=env;this.running=false;this.controller=null;this.controllerToken=null}
  async fetch(req){
-  const {token,owner,payload,diagnostic=false}=await req.json(),action=new URL(req.url).pathname;
+  const {token,owner,payload,diagnostic=false,readOnly=false}=await req.json(),action=new URL(req.url).pathname;
   const storage=this.ctx.storage,now=Date.now();
   // State and alarm updates must share one transaction. Never overwrite a
   // newer job after awaiting a provider or after a concurrent cancellation.
@@ -507,7 +508,7 @@ export class MenuJob {
     }
     return {status:404,data:{code:'JOB_NOT_FOUND'}};
    }
-   if(action==='/status'){await ensureAlarm(current);return {status:200,data:jobPublic(current)}}
+   if(action==='/status'){if(!readOnly)await ensureAlarm(current);return {status:200,data:jobPublic(current)}}
    if(action==='/retry'){
     if(current.pilot||current.status!=='failed'||!current.base||(current.manualRetries||0)>=1)return {status:409,data:{code:'JOB_RETRY_UNAVAILABLE'}};
     const next={...current,status:'queued',code:'',retryAt:now+1,retries:0,attempt:0,waits:0,manualRetries:(current.manualRetries||0)+1,requestId:''};
@@ -546,14 +547,14 @@ export class MenuJob {
   });
   const finish=async(code,failureReason)=>{
    const recoverable=!j.pilot&&!['NO_INGREDIENTS','INVALID_PROFILE'].includes(code)&&(j.manualRetries||0)<1;
-   const next={...j,status:'failed',code,retryAt:0,...(j.pilot&&PILOT_FAILURE_CODES.has(failureReason)?{failureReason}:{}),...(recoverable?{}:{base:null,accepted:null}),requestId:''};
+   const next={...j,status:'failed',code,retryAt:0,...(j.pilot&&PILOT_FAILURE_CODES.has(failureReason)?{failureReason}:{}),...(recoverable?{}:{base:null,correction:''}),requestId:''};
    await persist(next,j.expiresAt);
   };
   try{
    j=await storage.get('job');
    if(!j||j.expiresAt<=Date.now()){await cleanExpired();return}
    if(!JOB_ACTIVE.has(j.status)){await schedule(j.expiresAt);return}
-   if(this.env.STAGING_ORIGIN&&(this.env.STAGING_AI_ENABLED!=='true'||(j.pilot||'')!==(pilotId(this.env)||'')||(!j.pilot&&this.env.STAGING_PILOT_ID!==undefined))){await finish('STAGING_PAUSED');return}
+   if(this.env.STAGING_ORIGIN&&(this.env.STAGING_AI_ENABLED!=='true'||!this.env.ANYMODEL_API_KEY||(j.pilot||'')!==pilotId(this.env)||(!j.pilot&&stagingPilotOnly(this.env)))){await finish('STAGING_PAUSED');return}
    if(j.retryAt>Date.now()){await schedule(Math.min(j.retryAt,j.expiresAt));return}
    // A previous alarm may have been interrupted after the provider was called.
    // Use a fresh bounded attempt after the lease rather than reusing a charged id.
@@ -617,13 +618,15 @@ export default {
    return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowedOrigin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Menu-Session','Access-Control-Max-Age':'600','Vary':'Origin'}})
   }
   const session=sessionConfig(env);
-  const pilot=staging&&env.STAGING_PILOT_ID!==undefined;
+  const pilot=staging&&stagingPilotOnly(env);
   const pilotRun=pilot?pilotId(env):'';
   const ready=(!staging||env.STAGING_AI_ENABLED==='true'&&(!pilot||!!pilotRun))&&!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&(env.STAGING_AI_ENABLED!=='true'||pilot&&!pilotRun)?{stageStatus:'generation-paused'}:{}),version:'cloudflare-v16',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  const readPaused=staging&&pilot&&!!pilotRun&&!!env.MENU_JOB&&!!env.MENU_QUOTA&&session.required&&session.configured;
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&!ready?{stageStatus:'generation-paused',...(readPaused?{jobStatusAvailable:true}:{})}:{}),version:'cloudflare-v16',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==allowedOrigin)return send({error:'Origin required'},403);
-   if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
+   const readOnly=!ready&&readPaused&&path==='/api/jobs/status';
+   if((!ready&&!readOnly)||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
    if(!['/api/jobs/start','/api/jobs/status','/api/jobs/cancel','/api/jobs/ack','/api/jobs/retry'].includes(path))return send({error:'Not found'},404);
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
    let body;try{body=await readJSON(req)}catch(e){return send({code:e.message==='size'?'PAYLOAD_TOO_LARGE':'INVALID_PROFILE'},e.message==='size'?413:400)}
@@ -642,7 +645,7 @@ export default {
    try{
     const owner=await quotaIdentity(req,env);
     const stub=env.MENU_JOB.get(env.MENU_JOB.idFromName(pilot?'pilot|'+pilotRun:diagnostic?'diagnostic|'+owner:owner));
-    const reply=await stub.fetch('https://job.internal/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.token))),owner,diagnostic,...(action==='start'?{payload:jobInput(body.payload)}:{})})});
+    const reply=await stub.fetch('https://job.internal/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.token))),owner,diagnostic,readOnly,...(action==='start'?{payload:jobInput(body.payload)}:{})})});
     return send(await reply.json(),reply.status);
    }catch{return send({code:'JOB_UNAVAILABLE'},503)}
   }
