@@ -302,7 +302,17 @@ try{
   assert.equal(await checkbox.isVisible(),false);
   assert.notEqual(await page.evaluate(()=>document.activeElement?.dataset.check),'oats');
   assert.match(await page.locator('.check-count').innerText(),/^1 из /);
+  await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedGroceries=text}}})});
+  const firstProduct=await checkbox.locator('xpath=..').locator('.itemname').textContent();
+  const remainingProducts=await page.locator('.grocery:not([hidden]) .itemname').allTextContents();
+  await page.getByRole('button',{name:'Скопировать оставшиеся продукты',exact:true}).click();
+  const remainder=await page.evaluate(()=>window.copiedGroceries);
+  assert.match(remainder,/^Осталось купить · /);
+  assert.ok(!remainder.split('\n').some(line=>line.startsWith('□ '+firstProduct+' — ')));
+  assert.deepEqual(remainder.split('\n').slice(1,-1).map(line=>line.split(' — ')[0].slice(2)).sort(),remainingProducts.sort());
   await all.click();
+  await page.getByRole('button',{name:'Скопировать список',exact:true}).click();
+  assert.ok((await page.evaluate(()=>window.copiedGroceries)).includes('✓ '+firstProduct+' — '));
   assert.equal(await checkbox.isVisible(),true);assert.equal(await checkbox.isChecked(),true);
   await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
   await remaining.click();assert.equal(await checkbox.isVisible(),false);
@@ -310,6 +320,7 @@ try{
    await page.locator('.grocery:not([hidden]) input[data-check]').first().check();
   }
   await page.getByText('Всё куплено.',{exact:false}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Скопировать оставшиеся продукты',exact:true}).isDisabled(),true);
   await all.click();assert.equal(await checkbox.isVisible(),true);
   await page.getByRole('button',{name:'Настройки',exact:true}).click();
   if(isolated)await checkBetaFeedback(page);
