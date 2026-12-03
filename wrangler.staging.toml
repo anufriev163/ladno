@@ -14,6 +14,8 @@ run_worker_first = true
 [vars]
 STAGING_ORIGIN = "https://ladno-staging.anufrievdenis1996-4f6.workers.dev"
 STAGING_AI_ENABLED = "false"
+# An empty pilot ID keeps paid generation off even if the AI flag is flipped alone.
+STAGING_PILOT_ID = ""
 DAILY_AI_LIMIT = "7"
 DAILY_TEST_AI_LIMIT = "7"
 MAX_ACTIVE_AI = "1"

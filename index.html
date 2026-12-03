@@ -1514,7 +1514,7 @@ async function durableRequest(ref,action,payload,capability,signal){
  const session=['start','retry'].includes(action)?await menuSession(capability,signal):'';
  const r=await timedFetch(ref.base+'/api/jobs/'+action,{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Menu-Session':session}:{})},body:JSON.stringify({token:ref.token,...(payload?{payload}:{})}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},20000,signal);
  const data=await r.json();
- if(!r.ok){const error=Error(({JOB_ALREADY_ACTIVE:'На этой сети уже выполняется другой подбор. Продолжите его или отмените перед новым запуском.',JOB_START_LIMIT:'Достигнут лимит новых подборов на сегодня.',JOB_CANCELLED:'Предыдущий подбор был отменён. Начните новый.',JOB_RETRY_UNAVAILABLE:'Повторный подбор недоступен. Отмените задачу и измените параметры.',VERIFY_REQUIRED:'Требуется повторная проверка безопасности.',JOB_NOT_FOUND:'Серверная задача не найдена. Возможно, изменилось подключение или срок хранения истёк.',JOB_UNAVAILABLE:'Серверная очередь временно недоступна.',INVALID_PROFILE:'Сервер не принял параметры меню.'})[data?.code]||'Не удалось получить состояние серверной задачи.');error.code=data?.code||'JOB_HTTP';error.status=r.status;throw error}
+ if(!r.ok){const error=Error(({JOB_ALREADY_ACTIVE:'На этой сети уже выполняется другой подбор. Продолжите его или отмените перед новым запуском.',JOB_START_LIMIT:'Достигнут лимит новых подборов на сегодня.',PILOT_ALREADY_USED:'Пробный недельный подбор уже запускали. Новый запуск закрыт.',PILOT_WEEK_ONLY:'Для прогона выберите все семь дней, завтраки, обеды и ужины.',PILOT_OWNER_ONLY:'Живой подбор пока открыт только для владельца стенда.',JOB_CANCELLED:'Предыдущий подбор был отменён. Начните новый.',JOB_RETRY_UNAVAILABLE:'Повторный подбор недоступен. Отмените задачу и измените параметры.',VERIFY_REQUIRED:'Требуется повторная проверка безопасности.',JOB_NOT_FOUND:'Серверная задача не найдена. Возможно, изменилось подключение или срок хранения истёк.',JOB_UNAVAILABLE:'Серверная очередь временно недоступна.',INVALID_PROFILE:'Сервер не принял параметры меню.'})[data?.code]||'Не удалось получить состояние серверной задачи.');error.code=data?.code||'JOB_HTTP';error.status=r.status;throw error}
  return data;
 }
 async function cancelServerJob(){
@@ -1566,6 +1566,8 @@ async function durableWeekly(capability,signal,onProgress){
    return {...result,serverJobRef:ref};
   }
   if(state.status==='failed'){
+   if(state.code==='PILOT_CALL_LIMIT')throw Error('Пробный подбор остановлен: исчерпан лимит обращений к ИИ. Новый запуск закрыт.');
+   if(state.code==='STAGING_PAUSED')throw Error(STAGING_PAUSED_MESSAGE);
    throw Error(state.code==='NO_INGREDIENTS'?'Не осталось подходящих продуктов в пределах ограничений. Отмените подбор и измените анкету.':state.canRetry?'Подбор остановлен. Уже проверенные дни сохранены. Нажмите «проверить подбор», чтобы продолжить.':'Не удалось завершить подбор. Отмените задачу, проверьте параметры и начните заново.');
   }
   if(!['queued','running','waiting'].includes(state.status))throw Error('Некорректное состояние серверной задачи.');

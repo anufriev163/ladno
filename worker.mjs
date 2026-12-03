@@ -464,6 +464,8 @@ function mergeJobPart(base,accepted,raw,part){
  if(totals.cost>base.profile.budget+.00001||base.profile.budget===0&&totals.unknown)throw Error('BUDGET');
  return combined;
 }
+const pilotId=env=>/^[a-f0-9]{32}$/.test(env.STAGING_PILOT_ID||'')?env.STAGING_PILOT_ID:'';
+const PILOT_MAX_CALLS=10;
 function jobPublic(j){
  return {status:j.status,done:j.next,total:j.total,expiresAt:j.expiresAt,...(j.retryAt?{retryAt:j.retryAt}:{}),...(j.code?{code:j.code}:{}),...(j.status==='failed'?{canRetry:!!j.base&&(j.manualRetries||0)<1}:{}),...(j.status==='done'?{result:j.accepted}:{})};
 }
@@ -480,14 +482,17 @@ export class MenuJob {
    const current=await tx.get('job'),live=current&&current.expiresAt>now;
    const matches=live&&sameSecret(current.token,token);
    const ensureAlarm=async j=>{if(JOB_ACTIVE.has(j.status)&&!this.running&&(await tx.getAlarm())===null)await tx.setAlarm(Math.max(now+1,Math.min(j.expiresAt,j.retryAt||now+1)))};
+   const pilot=this.env.STAGING_ORIGIN&&pilotId(this.env);
    if(action==='/start'){
     if(matches){await ensureAlarm(current);return {status:200,data:jobPublic(current)}}
+    if(pilot&&await tx.get('pilotStarted'))return {status:409,data:{code:'PILOT_ALREADY_USED'}};
     const tombstone=await tx.get('cancelled');
     if(tombstone?.expiresAt>now&&sameSecret(tombstone.token,token))return {status:409,data:{code:'JOB_CANCELLED'}};
     if(live&&JOB_ACTIVE.has(current.status))return {status:409,data:{code:'JOB_ALREADY_ACTIVE'}};
     const day=new Date(now).toISOString().slice(0,10),previous=await tx.get('starts'),count=previous?.day===day?previous.count:0;
     if(count>=5)return {status:429,data:{code:'JOB_START_LIMIT'}};
-    const j={token,owner,diagnostic:diagnostic===true,base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,manualRetries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
+    const j={token,owner,diagnostic:diagnostic===true,...(pilot?{pilot,calls:0}:{}),base:payload,status:'queued',next:0,total:payload.profile.days.length,retries:0,manualRetries:0,attempt:0,waits:0,accepted:{recipes:[],plan:[],note:''},expiresAt:now+JOB_TTL,requestId:'',retryAt:now};
+    if(pilot)await tx.put('pilotStarted',true);
     await tx.put('starts',{day,count:count+1});await tx.put('job',j);await tx.setAlarm(now+1);
     return {status:202,data:jobPublic(j)};
    }
@@ -501,7 +506,7 @@ export class MenuJob {
    }
    if(action==='/status'){await ensureAlarm(current);return {status:200,data:jobPublic(current)}}
    if(action==='/retry'){
-    if(current.status!=='failed'||!current.base||(current.manualRetries||0)>=1)return {status:409,data:{code:'JOB_RETRY_UNAVAILABLE'}};
+    if(current.pilot||current.status!=='failed'||!current.base||(current.manualRetries||0)>=1)return {status:409,data:{code:'JOB_RETRY_UNAVAILABLE'}};
     const next={...current,status:'queued',code:'',retryAt:now+1,retries:0,attempt:0,waits:0,manualRetries:(current.manualRetries||0)+1,requestId:''};
     await tx.put('job',next);await tx.setAlarm(next.retryAt);
     return {status:202,data:jobPublic(next)};
@@ -537,7 +542,7 @@ export class MenuJob {
    if(until>now)await tx.setAlarm(until);else await tx.deleteAlarm();
   });
   const finish=async(code)=>{
-   const recoverable=!['NO_INGREDIENTS','INVALID_PROFILE'].includes(code)&&(j.manualRetries||0)<1;
+   const recoverable=!j.pilot&&!['NO_INGREDIENTS','INVALID_PROFILE'].includes(code)&&(j.manualRetries||0)<1;
    const next={...j,status:'failed',code,retryAt:0,...(recoverable?{}:{base:null,accepted:null}),requestId:''};
    await persist(next,j.expiresAt);
   };
@@ -545,6 +550,7 @@ export class MenuJob {
    j=await storage.get('job');
    if(!j||j.expiresAt<=Date.now()){await cleanExpired();return}
    if(!JOB_ACTIVE.has(j.status)){await schedule(j.expiresAt);return}
+   if(this.env.STAGING_ORIGIN&&(this.env.STAGING_AI_ENABLED!=='true'||(j.pilot||'')!==(pilotId(this.env)||'')||(!j.pilot&&this.env.STAGING_PILOT_ID!==undefined))){await finish('STAGING_PAUSED');return}
    if(j.retryAt>Date.now()){await schedule(Math.min(j.retryAt,j.expiresAt));return}
    // A previous alarm may have been interrupted after the provider was called.
    // Use a fresh bounded attempt after the lease rather than reusing a charged id.
@@ -554,7 +560,9 @@ export class MenuJob {
    if(j.expiresAt-Date.now()<1000){await schedule(j.expiresAt);return}
    part.payload.timeoutMs=Math.min(part.payload.timeoutMs,j.expiresAt-Date.now());
    if(!Object.keys(part.payload.catalog).length||!validInput(part.payload)){await finish('NO_INGREDIENTS');return}
-   j={...j,status:'running',requestId,retryAt:Date.now()+120000};
+   // Debit before the outbound request. An ambiguous timeout or restart does not refund it.
+   if(j.pilot&&j.calls>=PILOT_MAX_CALLS){await finish('PILOT_CALL_LIMIT');return}
+   j={...j,...(j.pilot?{calls:j.calls+1}:{}),status:'running',requestId,retryAt:Date.now()+120000};
    if(!await persist(j,j.retryAt))return;
    this.controller=new AbortController();this.controllerToken=j.token;
    const live=await storage.get('job');if(!live||!sameSecret(live.token,j.token))return;
@@ -578,6 +586,7 @@ export class MenuJob {
   }catch(e){
    if(!j)return;
    j.retries++;j.attempt++;
+   if(j.pilot&&j.calls>=PILOT_MAX_CALLS){await finish('PILOT_CALL_LIMIT');return}
    if(j.retries>JOB_MAX_RETRIES||j.attempt>2){await finish('GENERATION_FAILED');return}
    const code=/^[A-Z_]{1,40}$/.test(e?.message||'')?e.message:'MODEL_PLAN';
    const correction=code==='DIVERSITY'?'Добавь блюдо с мясом или рыбой.':code==='BUDGET'?'Уменьши стоимость новых покупок.':code==='PORTION'?'Соблюдай общий предел массы порции: 800 г, перекус 450 г.':code==='RECIPE_COMPOSITION'?'Добавь основной пищевой ингредиент, не только масло, муку, чеснок или лимон.':'Проверь комплектность, граммовки и ограничения.';
@@ -605,8 +614,10 @@ export default {
    return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowedOrigin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Menu-Session','Access-Control-Max-Age':'600','Vary':'Origin'}})
   }
   const session=sessionConfig(env);
-  const ready=(!staging||env.STAGING_AI_ENABLED==='true')&&!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&env.STAGING_AI_ENABLED!=='true'?{stageStatus:'generation-paused'}:{}),version:'cloudflare-v16',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  const pilot=staging&&env.STAGING_PILOT_ID!==undefined;
+  const pilotRun=pilot?pilotId(env):'';
+  const ready=(!staging||env.STAGING_AI_ENABLED==='true'&&(!pilot||!!pilotRun))&&!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&(env.STAGING_AI_ENABLED!=='true'||pilot&&!pilotRun)?{stageStatus:'generation-paused'}:{}),version:'cloudflare-v16',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==allowedOrigin)return send({error:'Origin required'},403);
    if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
@@ -617,15 +628,17 @@ export default {
    const action=path.split('/').pop();
    const testHeader=req.headers.get('X-Menu-Test-Key');const diagnostic=!!testHeader&&sameSecret(testHeader,env.MENU_TEST_KEY);
    if(testHeader&&!diagnostic)return send({error:'Invalid diagnostic key'},403);
+   if(pilot&&(testHeader||action==='retry'))return send({code:'PILOT_WEEK_ONLY'},403);
    if(action==='start'||action==='retry'){
     if(!diagnostic){try{if(!await verifySession(req,env))return send({code:'VERIFY_REQUIRED'},403)}catch{return send({code:'VERIFY_UNAVAILABLE'},503)}}
     const payload=body.payload;
     if(action==='start'&&(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined||Object.entries(payload.profile.quantityLimits).some(([id,n])=>n>ingredientLimit(id,'quantityLimits',payload.profile.days.length))))return send({code:'INVALID_PROFILE'},400);
+    if(pilot&&(payload.profile.days.length!==7||payload.profile.meals.length!==3||!['Завтрак','Обед','Ужин'].every(m=>payload.profile.meals.includes(m))))return send({code:'PILOT_WEEK_ONLY'},400);
    }
    if(action==='status'){const reserved=await reserveAux(req,env,'jobs');if(reserved)return send(reserved.data,reserved.status)}
    try{
     const owner=await quotaIdentity(req,env);
-    const stub=env.MENU_JOB.get(env.MENU_JOB.idFromName(diagnostic?'diagnostic|'+owner:owner));
+    const stub=env.MENU_JOB.get(env.MENU_JOB.idFromName(pilot?'pilot|'+pilotRun:diagnostic?'diagnostic|'+owner:owner));
     const reply=await stub.fetch('https://job.internal/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.token))),owner,diagnostic,...(action==='start'?{payload:jobInput(body.payload)}:{})})});
     return send(await reply.json(),reply.status);
    }catch{return send({code:'JOB_UNAVAILABLE'},503)}
@@ -665,6 +678,7 @@ export default {
   if(path!=='/api/menu'||req.method!=='POST')return send({error:'Not found'},404);
   if(origin!==allowedOrigin)return send({error:'Origin required'},403);
   if(!ready)return send({error:'Service unavailable',code:'NOT_CONFIGURED'},503);
+  if(pilot)return send({code:'PILOT_WEEK_ONLY'},403);
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
   let data;try{data=await readJSON(req)}catch(e){return send({error:e.message==='size'?'Payload too large':'Invalid JSON'},e.message==='size'?413:400)}
   if(!validInput(data)||!['select','generate'].includes(data.mode)||!data.requestId)return send({error:'Invalid profile',code:'INVALID_PROFILE'},400);

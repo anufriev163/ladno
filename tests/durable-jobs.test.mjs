@@ -219,3 +219,59 @@ test('late provider response after cancellation cannot resurrect or overwrite re
  const current=await storage.get('job');
  assert.equal(current.token,otherToken);assert.equal(current.next,0);assert.equal(current.status,'queued');assert.ok(await storage.getAlarm()>0);
 });
+
+const pilotEnv=()=>({...envWithQuota(),STAGING_ORIGIN:'https://ladno-staging.example.workers.dev',STAGING_AI_ENABLED:'true',STAGING_PILOT_ID:'c'.repeat(32)});
+test('pilot permits one weekly job even across cancellation and restart',async t=>{
+ const calls=provider(t),storage=memory(),env=pilotEnv();
+ let job=new MenuJob({storage},env);
+ const base=jobInput(fixture());
+ assert.equal((await jobCall(job,'start',{payload:base})).status,202);
+ assert.equal((await jobCall(job,'start',{payload:base})).status,200);
+ await tick(job,storage);
+ assert.equal(calls(),1);
+ assert.equal((await jobCall(job,'cancel')).status,200);
+ job=new MenuJob({storage},env);
+ const rejected=await jobCall(job,'start',{token:otherToken,payload:base});
+ assert.equal(rejected.status,409);
+ assert.equal((await rejected.json()).code,'PILOT_ALREADY_USED');
+ await job.alarm();
+ assert.equal(calls(),1);
+});
+
+test('pilot counts failed provider requests and stops before attempt 11 even after midnight',async t=>{
+ const storage=memory(),env=pilotEnv();
+ let now=Date.parse('2026-12-03T23:59:50Z'),calls=0;
+ t.mock.method(Date,'now',()=>now);
+ t.mock.method(globalThis,'fetch',async()=>{
+  calls++;
+  if([1,4,7,10].includes(calls))return Response.json({}, {status:503});
+  return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
+ });
+ let job=new MenuJob({storage},env);
+ assert.equal((await jobCall(job,'start',{payload:jobInput(fixture())})).status,202);
+ for(let i=0;i<10;i++){
+  if(i===5){now+=20000;job=new MenuJob({storage},env)}
+  await tick(job,storage);
+ }
+ assert.equal(calls,10);
+ await job.alarm();
+ const state=await (await jobCall(job,'status')).json();
+ assert.equal(calls,10);
+ assert.equal(state.status,'failed');
+ assert.equal(state.code,'PILOT_CALL_LIMIT');
+ assert.equal(state.canRetry,false);
+ assert.equal((await jobCall(job,'retry')).status,409);
+});
+
+test('pausing after the first day stops scheduled pilot requests',async t=>{
+ const calls=provider(t),storage=memory(),env=pilotEnv();
+ const job=new MenuJob({storage},env);
+ await jobCall(job,'start',{payload:jobInput(fixture())});
+ await tick(job,storage);
+ const paused=new MenuJob({storage}, {...env,STAGING_AI_ENABLED:'false'});
+ await tick(paused,storage);
+ assert.equal(calls(),1);
+ const state=await (await jobCall(paused,'status')).json();
+ assert.equal(state.code,'STAGING_PAUSED');
+ assert.equal(state.canRetry,false);
+});

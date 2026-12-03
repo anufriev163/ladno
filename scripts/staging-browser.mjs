@@ -22,6 +22,8 @@ assert.ok(engine,'Expected chromium or webkit');
 
 const isolated=process.argv.includes('--isolated');
 const paused=process.argv.includes('--paused');
+const pilot=process.argv.includes('--pilot');
+assert.ok(!pilot||isolated&&!paused,'--pilot requires an active isolated build');
 assert.ok(!paused||isolated,'--paused requires --isolated');
 const stageConfig=isolated?await readFile(new URL('../wrangler.staging.toml',import.meta.url),'utf8'):'';
 const stageOrigin=stageConfig.match(/^STAGING_ORIGIN = "([^"]+)"$/m)?.[1];
@@ -36,7 +38,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
  ...(isolated?{assets:{directory:fileURLToPath(new URL('../.staging-build/',import.meta.url)),binding:'ASSETS',routerConfig:{has_user_worker:true},run_worker_first:true,assetConfig:{html_handling:'none'}}}:{}),
  compatibilityDate:'2025-09-01',cf:false,
  durableObjects:{MENU_QUOTA:{className:'MenuQuota',useSQLite:true},MENU_JOB:{className:'MenuJob',useSQLite:true}},
- bindings:{...(isolated?{STAGING_ORIGIN:stageOrigin,STAGING_AI_ENABLED:paused?'false':'true',BETA_INVITE_DIGESTS:inviteDigest,BETA_SIGNING_KEY:inviteKey}:{}),REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
+ bindings:{...(isolated?{STAGING_ORIGIN:stageOrigin,STAGING_AI_ENABLED:paused?'false':'true',BETA_INVITE_DIGESTS:inviteDigest,BETA_SIGNING_KEY:inviteKey,...(pilot?{STAGING_PILOT_ID:'c'.repeat(32),STAGING_PILOT_INVITE_DIGEST:inviteDigest}:{})}:{}),REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
  outboundService:async request=>{
   if(request.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'&&request.method==='POST'){
    verificationCalls++;return Response.json({success:true,hostname:new URL(origin).hostname,action:'menu'});
@@ -73,9 +75,9 @@ const appUrl=origin+(isolated?'/':'/ladno/');
 const api=stageOrigin||'https://ladno.anufrievdenis1996-4f6.workers.dev';
 const html=await readFile(new URL(isolated?'../.staging-build/index.html':'../index.html',import.meta.url),'utf8');
 const catalog=await readFile(new URL(isolated?'../.staging-build/catalog-prices.json':'../catalog-prices.json',import.meta.url),'utf8');
-let browser,page,starts=0,acks=0,lostStart=false;const trace=[],errors=[],unexpectedBrowserHosts=[];
+let browser,page,lastStart,starts=0,acks=0,lostStart=false;const trace=[],errors=[],unexpectedBrowserHosts=[];
 try{
- browser=await engine.launch({headless:true});
+ browser=await engine.launch({headless:true,...(engineName==='chromium'&&process.env.STAGING_CHROMIUM_PATH?{executablePath:process.env.STAGING_CHROMIUM_PATH}:{})});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
  // No route.continue(): browser and Worker are isolated from real services.
  await context.route('**/*',async route=>{
@@ -99,6 +101,7 @@ try{
   trace.push({method,path:url.pathname,status:response.status,code});
   if(url.pathname==='/api/jobs/start'&&method==='POST'){
    starts++;assert.equal(response.status,202);
+   lastStart={headers:forward,body:request.postData()};
    if(!lostStart){lostStart=true;await response.body?.cancel();return route.abort('failed')}
   }
   if(url.pathname==='/api/jobs/ack'&&method==='POST'){assert.equal(response.status,200);acks++}
@@ -195,6 +198,18 @@ try{
   assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,7);assert.equal(verificationCalls,1);assert.equal(unexpectedCalls,0);
   const afterAck=await mf.dispatchFetch((stageOrigin||'https://local.test')+'/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1',...(isolated?{Cookie:(await context.cookies(origin)).map(c=>c.name+'='+c.value).join('; ')}:{})},body:JSON.stringify({token:recovery.token})});
   assert.equal(afterAck.status,404);
+  if(pilot){
+   assert.ok(lastStart?.headers['x-menu-session']);
+   const body=JSON.parse(lastStart.body);body.token=randomBytes(32).toString('hex');
+   const startAgain=(headers=lastStart.headers)=>mf.dispatchFetch(origin+'/api/jobs/start',{method:'POST',headers,body:JSON.stringify(body)});
+   const short=structuredClone(body.payload);body.payload.profile.meals=['Завтрак','Обед'];
+   const daysRejected=await startAgain();assert.equal(daysRejected.status,400);assert.equal((await daysRejected.json()).code,'PILOT_WEEK_ONLY');
+   body.payload=short;
+   const diagnostic=await startAgain({...lastStart.headers,'X-Menu-Test-Key':diagnosticKey});assert.equal(diagnostic.status,403);
+   const second=await startAgain({...lastStart.headers,'CF-Connecting-IP':'203.0.113.1'});assert.equal(second.status,409);
+   assert.equal((await second.json()).code,'PILOT_ALREADY_USED');
+   assert.equal(providerCalls,7);
+  }
   for(const day of await page.locator('.week-day:not(:disabled)').all()){
    await day.click();assert.equal(await page.locator('.meal-open').count(),3);
   }
@@ -205,7 +220,7 @@ try{
   if(isolated)await checkBetaFeedback(page);
   else assert.equal(await page.getByRole('region',{name:'Обратная связь о бете'}).count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
-  console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
+  console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,pilot,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
  }
  if(isolated){
   await page.locator('nav [data-val="settings"]').click();

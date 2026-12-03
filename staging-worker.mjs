@@ -44,13 +44,13 @@ function readCookie(request){
  const matches=(request.headers.get('Cookie')||'').split(';').map(c=>c.trim()).filter(c=>c.startsWith(COOKIE+'='));
  return matches.length===1?matches[0].slice(COOKIE.length+1):'';
 }
-async function hasSession(request,origin,config){
+async function sessionDigest(request,origin,config){
  const token=readCookie(request);
  if(!token||token.length>120)return false;
  const [digest,expires,sig,extra]=token.split('.');
  if(extra!==undefined||!DIGEST.test(digest)||!config.allows.has(digest)||!/^\d{10}$/.test(expires)||
     Number(expires)<=now()||Number(expires)>now()+SESSION_SECONDS||!SIGNATURE.test(sig))return false;
- return crypto.subtle.verify('HMAC',await keyFor(config),decode(sig),signatureInput(origin,digest,expires));
+ return await crypto.subtle.verify('HMAC',await keyFor(config),decode(sig),signatureInput(origin,digest,expires))?digest:false;
 }
 function cookie(token,seconds){
  return COOKIE+'='+token+'; Path=/; Max-Age='+seconds+'; Secure; HttpOnly; SameSite=Strict';
@@ -96,11 +96,22 @@ async function route(request,env,ctx){
   const sig=base64url(await crypto.subtle.sign('HMAC',await keyFor(config),signatureInput(origin,digest,expires)));
   return redirect(cookie(digest+'.'+expires+'.'+sig,SESSION_SECONDS));
  }
- if(!await hasSession(request,origin,config)){
+ const digest=await sessionDigest(request,origin,config);
+ if(!digest){
   if((method==='GET'||method==='HEAD')&&path==='/')return loginPage({head:method==='HEAD'});
   return Response.json({code:'BETA_INVITE_REQUIRED'},{status:401});
  }
- if(path.startsWith('/api/')||path==='/version'||path==='/health')return backend.fetch(request,env,ctx);
+ if(path.startsWith('/api/')||path==='/version'||path==='/health'){
+  if(env.STAGING_PILOT_ID!==undefined){
+   const owner=env.STAGING_PILOT_INVITE_DIGEST;
+   // Other invitees can still see the stage and catalog, but never start this paid pilot.
+   if(!DIGEST.test(owner||'')||owner!==digest){
+    if(path.startsWith('/api/jobs/')||path==='/api/menu'||path==='/api/session')return Response.json({code:'PILOT_OWNER_ONLY'},{status:403});
+    if(path==='/version'||path==='/health')return backend.fetch(request,{...env,STAGING_AI_ENABLED:'false'},ctx);
+   }
+  }
+  return backend.fetch(request,env,ctx);
+ }
  if((method==='GET'||method==='HEAD')&&['/','/index.html','/catalog-prices.json'].includes(path)){
   const assetUrl=new URL(path==='/'?'/index.html':path,origin);
   return env.ASSETS.fetch(new Request(assetUrl,{method}));

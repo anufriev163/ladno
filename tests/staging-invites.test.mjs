@@ -84,3 +84,28 @@ test('forged, expired, duplicated or revoked sessions fail closed',async()=>{
  assert.equal((await call({...env,BETA_INVITE_DIGESTS:'a'.repeat(64)},'/version',withCookie(cookie))).status,401);
  assert.deepEqual(reads,[]);
 });
+
+test('only the authorized invite can use the live pilot; missing or invalid settings fail closed',async()=>{
+ const {env}=stub();
+ const secondCode=randomBytes(18).toString('base64url'),secondDigest=createHash('sha256').update(secondCode).digest('hex');
+ const pilot={...env,STAGING_AI_ENABLED:'true',STAGING_PILOT_ID:'c'.repeat(32),
+  STAGING_PILOT_INVITE_DIGEST:digest,BETA_INVITE_DIGESTS:[digest,secondDigest].join(','),
+  ANYMODEL_API_KEY:'synthetic',MENU_QUOTA:{},REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'synthetic',TURNSTILE_SECRET:'synthetic',SESSION_SIGNING_KEY:'synthetic'};
+ const owner=getCookie(await call(pilot,'/beta/login',form()));
+ const other=getCookie(await call(pilot,'/beta/login',form(secondCode)));
+ assert.equal((await (await call(pilot,'/version',withCookie(owner))).json()).ready,true);
+ for(const [settings,cookie] of [[pilot,other],[{...pilot,STAGING_PILOT_INVITE_DIGEST:undefined},owner]]){
+  assert.equal((await (await call(settings,'/version',withCookie(cookie))).json()).stageStatus,'generation-paused');
+  for(const path of ['/api/menu','/api/session','/api/jobs/start','/api/jobs/status']){
+   const response=await call(settings,path,{method:'POST',headers:{Origin:host,Cookie:cookie}});
+   assert.equal(response.status,403);
+   assert.equal((await response.json()).code,'PILOT_OWNER_ONLY');
+  }
+  assert.equal((await call(settings,'/',withCookie(cookie))).status,200);
+ }
+ const draft={...pilot,STAGING_PILOT_ID:''};
+ assert.equal((await (await call(draft,'/version',withCookie(owner))).json()).stageStatus,'generation-paused');
+ const response=await call(pilot,'/api/menu',{method:'POST',headers:{Origin:host,Cookie:owner}});
+ assert.equal(response.status,403);
+ assert.equal((await response.json()).code,'PILOT_WEEK_ONLY');
+});
