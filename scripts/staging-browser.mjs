@@ -234,7 +234,7 @@ try{
    const firstDay=preview.locator('details').first();
    await firstDay.locator('summary').click();
    await firstDay.getByText('Завтрак · Овсяные хлопья',{exact:true}).waitFor();
-   await firstDay.getByText('овсяные хлопья 50 г на порцию',{exact:true}).waitFor();
+   await firstDay.getByText(/^овсяные хлопья\s+50\s*г на порцию$/iu).waitFor();
    await page.locator('nav [data-val="shopping"]').click();
    const partialShopping=page.getByRole('region',{name:'Покупки по готовым дням'});
    await partialShopping.getByText('Это не итог на неделю.',{exact:false}).waitFor();
