@@ -232,7 +232,8 @@ try{
    await preview.getByRole('heading',{name:'Готово 5 из 7 дней'}).waitFor();
    assert.equal(await preview.locator('details').count(),5);
    await preview.locator('summary').first().click();
-   await preview.getByText('Завтрак · Блюдо',{exact:true}).waitFor();
+   await preview.getByText('Завтрак · Овсяные хлопья',{exact:true}).waitFor();
+   await preview.getByText('овсяные хлопья 50 г на порцию',{exact:false}).waitFor();
    await page.locator('nav [data-val="shopping"]').click();
    const partialShopping=page.getByRole('region',{name:'Покупки по готовым дням'});
    await partialShopping.getByText('Это не итог на неделю.',{exact:false}).waitFor();
@@ -241,8 +242,10 @@ try{
    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).plan.length),0);
    await page.reload({waitUntil:'domcontentloaded'});
    await page.locator('[data-act="resume-week"]').click();
-   await partialShopping.waitFor({timeout:20000});
+   await retry.waitFor({timeout:20000});
+   await partialShopping.waitFor();
    assert.equal(providerCalls,8);
+   assert.equal(trace.filter(x=>x.path==='/api/jobs/retry'&&x.method==='POST').length,0);
    await page.locator('nav [data-val="plan"]').click();
    failSixth=false;
    await retry.click();
@@ -251,7 +254,12 @@ try{
   const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
   assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
   await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
-  assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,recover?10:7);if(recover)assert.deepEqual(attempts,[0,1,2,3,4,5,5,5,5,6]);assert.equal(verificationCalls,recover?2:1);assert.equal(unexpectedCalls,0);
+  assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,recover?10:7);
+  if(recover){
+   assert.deepEqual(attempts,[0,1,2,3,4,5,5,5,5,6]);
+   assert.equal(trace.filter(x=>x.path==='/api/jobs/retry'&&x.method==='POST'&&x.status===202).length,1);
+  }
+  assert.equal(verificationCalls,recover?2:1);assert.equal(unexpectedCalls,0);
   const afterAck=await mf.dispatchFetch((stageOrigin||'https://local.test')+'/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1',...(isolated?{Cookie:(await context.cookies(origin)).map(c=>c.name+'='+c.value).join('; ')}:{})},body:JSON.stringify({token:recovery.token})});
   assert.equal(afterAck.status,404);
   if(pilot){
