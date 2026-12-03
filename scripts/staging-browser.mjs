@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {chromium} from 'playwright';
+import {chromium,webkit} from 'playwright';
 import {Miniflare,Response,convertV4MiniflareOptions} from 'miniflare';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -13,6 +13,11 @@ function fixture(){
 function recipes(){
  return [['Завтрак','oats',50],['Обед','rice',50],['Ужин','potato',100]].map(([type,id,n])=>({name:'Блюдо',type,time:20,ingredients:{[id]:n},steps:[{action:'boil',ids:[id,'water']}]}));
 }
+
+const engineName=process.argv[2]||'chromium';
+const engines=new Map([['chromium',chromium],['webkit',webkit]]);
+const engine=engines.get(engineName);
+assert.ok(engine,'Expected chromium or webkit');
 
 const origin='https://anufriev163.github.io';
 const diagnosticKey='local-staging-diagnostic-key';
@@ -40,7 +45,7 @@ const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
 const catalog=await readFile(new URL('../catalog-prices.json',import.meta.url),'utf8');
 let browser,page,starts=0,acks=0,lostStart=false;const trace=[],errors=[];
 try{
- browser=await chromium.launch({headless:true});
+ browser=await engine.launch({headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
  // No route.continue(): browser and Worker are isolated from real services.
  await context.route('**/*',async route=>{
@@ -111,7 +116,7 @@ try{
  const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();
  await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({browser:'Chromium mobile viewport',days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
+ console.log(JSON.stringify({browser:engineName+' mobile viewport',days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
 }catch(error){
  console.error(JSON.stringify({trace,starts,acks,providerCalls,verificationCalls,unexpectedCalls,pageErrors:errors,ui:page?await page.locator('main').innerText({timeout:3000}).catch(()=>null):null},null,2));
  throw error;

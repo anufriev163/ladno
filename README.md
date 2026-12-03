@@ -120,7 +120,7 @@ The `Local staging runtime` workflow runs the unchanged Worker in Miniflare/work
 
 ### Browser-to-runtime E2E
 
-The staging workflow also runs Chromium in a mobile viewport against the unmodified frontend and Worker using a test-only request router. The browser exercises weekly setup, a signed session (synthetic Turnstile), a lost start response, page reload and resume, 21 meal slots, acknowledgement cleanup and persisted shopping checks. All browser requests are intercepted and Worker egress is limited to synthetic verification/provider responses. This does not exercise a live Turnstile widget, paid AI or a deployed Worker.
+The staging workflow runs Chromium and WebKit in mobile viewports against the unmodified frontend and Worker using a test-only request router. Run locally with `node scripts/staging-browser.mjs chromium` or `node scripts/staging-browser.mjs webkit`. The browser exercises weekly setup, a signed session (synthetic Turnstile), a lost start response, page reload and resume, 21 meal slots, acknowledgement cleanup and persisted shopping checks. All browser requests are intercepted and Worker egress is limited to synthetic verification/provider responses. This does not exercise a live Turnstile widget, paid AI or a deployed Worker.
 
 ### CI dependency audit
 
