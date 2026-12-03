@@ -8,7 +8,7 @@ const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,re
 const capability={mode:'generate',foodIds:new Set([...ids,...Object.keys(expandedCatalog)]),customProducts:true,recipeSteps:true,zeroBudget:true,weeklyPackageBudget:true};
 function client(extra={}){
  const app={innerHTML:'',addEventListener(){}};
- return new Function('document','localStorage','location','window','capability',js+'\nreturn {s,setLocalPriceScope,setLocalQuote,localQuote,localQuoteStatus,priceRow,priceStatus,centsForPurchase,basket,total,applyPriceRows,priceMeta,payload:()=>buildAIRequest("",100000,capability)};')({querySelector:()=>app},{getItem:()=>JSON.stringify({...seed,...extra}),setItem(){}},{hostname:'anufriev163.github.io',origin:'https://anufriev163.github.io'},{scrollTo(){}},capability);
+ return new Function('document','localStorage','location','window','capability',js+'\nreturn {s,setLocalPriceScope,setLocalQuote,localQuote,localQuoteStatus,priceRow,priceStatus,centsForPurchase,basket,total,qty,applyPriceRows,priceMeta,payload:()=>buildAIRequest("",100000,capability)};')({querySelector:()=>app},{getItem:()=>JSON.stringify({...seed,...extra}),setItem(){}},{hostname:'anufriev163.github.io',origin:'https://anufriev163.github.io'},{scrollTo(){}},capability);
 }
 test('local price is applied to whole packages and used by generation; city stays local',()=>{
  const c=client();assert.equal(c.setLocalPriceScope('Пятёрочка','Самара'),true);
@@ -64,4 +64,17 @@ test('server rejects a one-kopeck budget overrun',()=>{
  const recipe={name:'Овсянка',type:'Завтрак',time:10,ingredients:{oats:70},steps:[{action:'boil',ids:['oats','water']}]};
  const result={recipes:[recipe],plan:[{day:0,meal:'Завтрак',id:0}]};
  assert.equal(validateGenerated(result,data),null);data.profile.budget=123.45;assert.ok(validateGenerated(result,data));
+});
+
+test('shopping quantities preserve the grams and milliliters charged for a package',()=>{
+ const c=client();c.setLocalPriceScope('Пятёрочка','Самара');
+ assert.ok(c.setLocalQuote('oats',1001,12345));
+ const oats=c.basket().find(x=>x.k==='oats');
+ assert.equal(oats.buy,1001);
+ assert.equal(oats.cents,12345);
+ assert.equal(c.qty(oats.buy,oats.unit),'1,001 кг');
+ assert.equal(c.qty(1004,'мл'),'1,004 л');
+ assert.equal(c.qty(1000,'г'),'1 кг');
+ assert.equal(c.qty(999,'г'),'999 г');
+ assert.equal(c.qty(12,'шт'),'12 шт');
 });
