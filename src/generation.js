@@ -1,6 +1,10 @@
+const STAGING_ORIGIN='';
 const CLOUD_API='https://ladno.anufrievdenis1996-4f6.workers.dev';
 const RAILWAY_API='https://ladno-production.up.railway.app';
-const API_BASES=[CLOUD_API,...new Set([location.hostname.endsWith('.github.io')?RAILWAY_API:location.origin,RAILWAY_API])].filter((v,i,a)=>a.indexOf(v)===i);
+const PUBLIC_PRICE_URL='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json';
+const onStaging=!!STAGING_ORIGIN&&location.origin===STAGING_ORIGIN;
+const productApi=STAGING_ORIGIN?(onStaging?STAGING_ORIGIN:null):CLOUD_API;
+const API_BASES=STAGING_ORIGIN?(onStaging?[STAGING_ORIGIN]:[]):[CLOUD_API,...new Set([location.hostname.endsWith('.github.io')?RAILWAY_API:location.origin,RAILWAY_API])].filter((v,i,a)=>a.indexOf(v)===i);
 const weeklyResumeKey='ladno-weekly-v1',weeklyResumeLifetime=48*60*60*1000;
 function resumeIsCurrent(value){return typeof value?.fingerprint==='string'&&Number.isInteger(value.next)&&value.next>0&&value.next<s.days.length&&Number.isFinite(value.checkedAt)&&Date.now()-value.checkedAt>=0&&Date.now()-value.checkedAt<weeklyResumeLifetime&&Array.isArray(value.accepted?.recipes)&&Array.isArray(value.accepted?.plan)}
 function readWeeklyResume(){try{const stored=JSON.parse(localStorage.getItem(weeklyResumeKey)||'null');if(resumeIsCurrent(stored))return stored;localStorage.removeItem(weeklyResumeKey)}catch{}return {}}
@@ -21,7 +25,7 @@ let aiBusy=false,aiError='',generationTab='',generationError='',generationToken=
 function cancelGeneration(){if(serverJob)void cancelServerJob();clearWeeklyResume();detachGeneration()}
 function detachGeneration(){clearTimeout(generationStatusTimer);generationToken++;generationController?.abort();generationController=null;aiBusy=false;generationTab='';generationError='';generationProgress='';generationDays=null}
 function requestId(){return 'menu_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2)}
-async function timedFetch(url,options,ms,outer){const controller=new AbortController();const abort=()=>controller.abort();if(outer?.aborted)abort();else outer?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,ms);try{const res=await fetch(url,{...options,signal:controller.signal});let data=null;try{data=await res.json()}catch{}return {ok:res.ok,status:res.status,json:async()=>data}}finally{clearTimeout(timer);outer?.removeEventListener('abort',abort)}}
+async function timedFetch(url,options,ms,outer){const controller=new AbortController();const abort=()=>controller.abort();if(outer?.aborted)abort();else outer?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,ms);try{const res=await fetch(url,{...options,...(onStaging&&new URL(url,location.origin).origin===STAGING_ORIGIN?{credentials:'same-origin'}:{}),signal:controller.signal});let data=null;try{data=await res.json()}catch{}return {ok:res.ok,status:res.status,json:async()=>data}}finally{clearTimeout(timer);outer?.removeEventListener('abort',abort)}}
 const baseCount=builtinCount;
 const equipmentList=['Плита','Духовка','Микроволновка','Блендер','Мультиварка','Аэрогриль'];
 
@@ -50,7 +54,8 @@ function decodeAI(raw,catalog=null,days=s.days,full=true){
  return {fresh,plan,cost,note:typeof raw.note==='string'?raw.note.slice(0,700):''};
 }
 async function refreshPublicPrices(signal){
- try{const response=await timedFetch('https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json',{cache:'no-store',credentials:'omit'},5000,signal);if(!response.ok)return;const data=await response.json();if(signal?.aborted)return;applyPriceRows(data.rows);s.priceReference={...priceMeta};save()}catch{}
+ if(STAGING_ORIGIN&&!onStaging)return;
+ try{const response=await timedFetch(STAGING_ORIGIN?STAGING_ORIGIN+'/catalog-prices.json':PUBLIC_PRICE_URL,{cache:'no-store',credentials:'omit'},5000,signal);if(!response.ok)return;const data=await response.json();if(signal?.aborted)return;applyPriceRows(data.rows);s.priceReference={...priceMeta};save()}catch{}
 }
 const baseLimits=(o,ids=originalFoodIds)=>Object.fromEntries(Object.entries(o).filter(([k])=>ids.has(k)));
 async function serverCapability(signal){

@@ -244,27 +244,28 @@ function validateGenerated(result,data,reject=()=>null){
 const ORIGIN='https://anufriev163.github.io';
 const LIMIT=48000;
 const SESSION_TTL=30*60*1000;
-const sessionConfig=env=>({required:env.REQUIRE_TURNSTILE==='true'||!!env.TURNSTILE_SITE_KEY||!!env.TURNSTILE_SECRET,configured:!!env.TURNSTILE_SITE_KEY&&!!env.TURNSTILE_SECRET&&!!env.SESSION_SIGNING_KEY});
+const sessionConfig=env=>({required:env.STAGING_ORIGIN!==undefined||env.REQUIRE_TURNSTILE==='true'||!!env.TURNSTILE_SITE_KEY||!!env.TURNSTILE_SECRET,configured:!!env.TURNSTILE_SITE_KEY&&!!env.TURNSTILE_SECRET&&!!env.SESSION_SIGNING_KEY});
 const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
 const unhex=s=>Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));
 const clientIP=req=>req.headers.get('CF-Connecting-IP')||'unknown';
+const sessionSubject=(req,env)=>clientIP(req)+(env.STAGING_ORIGIN!==undefined?'|'+env.STAGING_ORIGIN:'');
 async function signingKey(secret){return crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])}
 async function issueSession(req,env){
  const prefix=(Date.now()+SESSION_TTL)+'.'+crypto.randomUUID();
- const mac=await crypto.subtle.sign('HMAC',await signingKey(env.SESSION_SIGNING_KEY),new TextEncoder().encode(prefix+'|'+clientIP(req)));
+ const mac=await crypto.subtle.sign('HMAC',await signingKey(env.SESSION_SIGNING_KEY),new TextEncoder().encode(prefix+'|'+sessionSubject(req,env)));
  return prefix+'.'+hex(mac);
 }
 async function verifySession(req,env){
  const token=req.headers.get('X-Menu-Session')||'';
  const m=/^(\d{13})\.([0-9a-f-]{36})\.([0-9a-f]{64})$/.exec(token);
  if(!m||Number(m[1])<=Date.now()||Number(m[1])>Date.now()+SESSION_TTL)return false;
- return crypto.subtle.verify('HMAC',await signingKey(env.SESSION_SIGNING_KEY),unhex(m[3]),new TextEncoder().encode(m[1]+'.'+m[2]+'|'+clientIP(req)));
+ return crypto.subtle.verify('HMAC',await signingKey(env.SESSION_SIGNING_KEY),unhex(m[3]),new TextEncoder().encode(m[1]+'.'+m[2]+'|'+sessionSubject(req,env)));
 }
 function sameSecret(a,b){
  if(typeof a!=='string'||typeof b!=='string'||!b||a.length!==b.length)return false;
  let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;
 }
-function json(data,status=200,origin=''){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(origin===ORIGIN?{'Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Menu-Session'}:{})}})}
+function json(data,status=200,origin='',allowedOrigin=ORIGIN){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(origin&&origin===allowedOrigin?{'Access-Control-Allow-Origin':allowedOrigin,'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Menu-Session'}:{})}})}
 async function readJSON(req){
  if(Number(req.headers.get('Content-Length'))>LIMIT)throw Error('size');
  const reader=req.body?.getReader();if(!reader)throw Error('json');
@@ -593,18 +594,21 @@ export class MenuJob {
 
 export default {
  async fetch(req,env){
-  const path=new URL(req.url).pathname,origin=req.headers.get('Origin')||'';
-  const send=(data,status=200)=>json(data,status,origin);
-  if(origin&&origin!==ORIGIN)return send({error:'Origin not allowed'},403);
+  const url=new URL(req.url),path=url.pathname,origin=req.headers.get('Origin')||'';
+  const staging=env.STAGING_ORIGIN!==undefined;
+  const allowedOrigin=staging?env.STAGING_ORIGIN:ORIGIN;
+  if(staging&&(!/^https:\/\/ladno-staging\.[a-z0-9-]+\.workers\.dev$/.test(allowedOrigin)||url.origin!==allowedOrigin))return json({code:'STAGING_ORIGIN_MISMATCH'},503);
+  const send=(data,status=200)=>json(data,status,origin,allowedOrigin);
+  if(origin&&origin!==allowedOrigin)return send({error:'Origin not allowed'},403);
   if(req.method==='OPTIONS'){
-   if(origin!==ORIGIN)return send({error:'Origin required'},403);
-   return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Menu-Session','Access-Control-Max-Age':'600','Vary':'Origin'}})
+   if(origin!==allowedOrigin)return send({error:'Origin required'},403);
+   return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowedOrigin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Menu-Session','Access-Control-Max-Age':'600','Vary':'Origin'}})
   }
   const session=sessionConfig(env);
-  const ready=!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
+  const ready=(!staging||env.STAGING_AI_ENABLED==='true')&&!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
   if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,version:'cloudflare-v16',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
-   if(origin!==ORIGIN)return send({error:'Origin required'},403);
+   if(origin!==allowedOrigin)return send({error:'Origin required'},403);
    if(!ready||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
    if(!['/api/jobs/start','/api/jobs/status','/api/jobs/cancel','/api/jobs/ack','/api/jobs/retry'].includes(path))return send({error:'Not found'},404);
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
@@ -627,7 +631,7 @@ export default {
    }catch{return send({code:'JOB_UNAVAILABLE'},503)}
   }
   if(path==='/api/session'&&req.method==='POST'){
-   if(origin!==ORIGIN)return send({error:'Origin required'},403);
+   if(origin!==allowedOrigin)return send({error:'Origin required'},403);
    if(!session.required||!session.configured)return send({error:'Session service unavailable',code:'NOT_CONFIGURED'},503);
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
    let data;try{data=await readJSON(req)}catch(e){return send({error:e.message==='size'?'Payload too large':'Invalid JSON'},e.message==='size'?413:400)}
@@ -639,12 +643,12 @@ export default {
     const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body,signal:AbortSignal.timeout(10000),redirect:'manual'});
     if(response.status>=300&&response.status<400)throw Error('Unexpected verification redirect');
     const verified=await response.json();
-    if(!response.ok||verified.success!==true||verified.hostname!==new URL(ORIGIN).hostname||verified.action!=='menu')return send({error:'Verification failed',code:'VERIFY_REQUIRED'},403);
+    if(!response.ok||verified.success!==true||verified.hostname!==new URL(allowedOrigin).hostname||verified.action!=='menu')return send({error:'Verification failed',code:'VERIFY_REQUIRED'},403);
     return send({session:await issueSession(req,env),expiresIn:SESSION_TTL/1000});
    }catch{return send({error:'Verification service unavailable',code:'VERIFY_UNAVAILABLE'},503)}
   }
   if(path==='/api/products'&&req.method==='GET'){
-   if(origin!==ORIGIN)return send({error:'Origin required'},403);
+   if(!staging&&origin!==allowedOrigin)return send({error:'Origin required'},403);
    const q=(new URL(req.url).searchParams.get('q')||'').trim();
    if(q.length<3||q.length>70||!/^[\p{L}\p{N} \-]+$/u.test(q))return send({suggestions:[]});
    const url=new URL('https://world.openfoodfacts.org/api/v3/taxonomy_suggestions');
@@ -659,7 +663,7 @@ export default {
    }catch{return send({error:'Catalog temporarily unavailable'},503)}
   }
   if(path!=='/api/menu'||req.method!=='POST')return send({error:'Not found'},404);
-  if(origin!==ORIGIN)return send({error:'Origin required'},403);
+  if(origin!==allowedOrigin)return send({error:'Origin required'},403);
   if(!ready)return send({error:'Service unavailable',code:'NOT_CONFIGURED'},503);
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
   let data;try{data=await readJSON(req)}catch(e){return send({error:e.message==='size'?'Payload too large':'Invalid JSON'},e.message==='size'?413:400)}

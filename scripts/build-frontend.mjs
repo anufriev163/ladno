@@ -1,6 +1,6 @@
 // Deterministic, dependency-free frontend build. Keep the deploy artifact
 // compatible with GitHub Pages and the existing single-script test harness.
-import {readFile,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,readdir,readFile,writeFile} from 'node:fs/promises';
 const root=new URL('../',import.meta.url);
 const read=path=>readFile(new URL(path,root),'utf8');
 const parts=[
@@ -12,16 +12,43 @@ const parts=[
  'views.js',
  'interaction.js'
 ];
-const template=await read('src/shell.html');
+let template=await read('src/shell.html');
 const css=await read('src/styles.css');
-const js=(await Promise.all(parts.map(name=>read('src/'+name)))).join('');
+let js=(await Promise.all(parts.map(name=>read('src/'+name)))).join('');
+const staging=process.argv.includes('--staging');
+if(staging){
+ const config=await read('wrangler.staging.toml');
+ const origin=config.match(/^STAGING_ORIGIN = "(https:\/\/ladno-staging\.[a-z0-9-]+\.workers\.dev)"$/m)?.[1];
+ if(!origin||!/^name = "ladno-staging"$/m.test(config))throw Error('Staging must use its dedicated Worker and origin');
+ const marker="const STAGING_ORIGIN='';";
+ if(js.split(marker).length!==2)throw Error('Missing or duplicated staging origin marker');
+ js=js.replace(marker,'const STAGING_ORIGIN='+JSON.stringify(origin)+';');
+ // Remove, rather than merely disable, all configured production endpoints.
+ for(const name of ['CLOUD_API','RAILWAY_API','PUBLIC_PRICE_URL']){
+  const declaration=new RegExp("^const "+name+"='[^']+';$",'gm');
+  if([...js.matchAll(declaration)].length!==1)throw Error('Missing or duplicated production endpoint '+name);
+  js=js.replace(declaration,'const '+name+'=null;');
+ }
+ const start='<div id="app">';
+ if(template.split(start).length!==2)throw Error('Missing or duplicated app marker');
+ template=template.replace('<head>','<head><meta name="robots" content="noindex,nofollow">').replace(start,'<p style="position:relative;z-index:1;margin:0;padding:6px 12px;text-align:center;background:#f1e8cb;color:#28241b;font-size:13px">Налегке · тестовая версия</p>'+start);
+}
 for(const token of ['<!-- @STYLES@ -->','<!-- @APP@ -->']){
  if(template.split(token).length!==2)throw Error('Missing or duplicated template marker: '+token);
 }
 if(/<\/script\s*>/i.test(js)||/<\/style\s*>/i.test(css))throw Error('Unsafe closing tag in source');
 new Function(js);
 const output=template.replace('<!-- @STYLES@ -->',()=>css).replace('<!-- @APP@ -->',()=>js);
-if(process.argv.includes('--check')){
+if(staging){
+ if(process.argv.includes('--check'))throw Error('Choose either --staging or --check');
+ const dest=new URL('.staging-build/',root);
+ await mkdir(dest,{recursive:true});
+ if(!(await lstat(new URL('.staging-build',root))).isDirectory())throw Error('Staging asset directory must not be a symlink');
+ const allowed=new Set(['index.html','catalog-prices.json','_headers']);
+ if((await readdir(dest,{withFileTypes:true})).some(entry=>!entry.isFile()||!allowed.has(entry.name)))throw Error('Unexpected files in staging asset directory; move them before building');
+ await Promise.all([writeFile(new URL('index.html',dest),output),writeFile(new URL('catalog-prices.json',dest),await read('catalog-prices.json')),writeFile(new URL('_headers',dest),'/*\n  X-Robots-Tag: noindex, nofollow\n')]);
+ console.log('Built isolated staging assets in .staging-build');
+}else if(process.argv.includes('--check')){
  if(await read('index.html')!==output){console.error('index.html is stale. Run npm run build and commit the result.');process.exitCode=1}
  else console.log('Frontend build is byte-for-byte reproducible.');
 }else{

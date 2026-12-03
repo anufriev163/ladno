@@ -19,18 +19,25 @@ const engines=new Map([['chromium',chromium],['webkit',webkit]]);
 const engine=engines.get(engineName);
 assert.ok(engine,'Expected chromium or webkit');
 
-const origin='https://anufriev163.github.io';
+const isolated=process.argv.includes('--isolated');
+const stageConfig=isolated?await readFile(new URL('../wrangler.staging.toml',import.meta.url),'utf8'):'';
+const stageOrigin=stageConfig.match(/^STAGING_ORIGIN = "([^"]+)"$/m)?.[1];
+if(isolated)assert.ok(stageOrigin,'Build and configure the isolated frontend');
+const origin=stageOrigin||'https://anufriev163.github.io';
 const diagnosticKey='local-staging-diagnostic-key';
-let providerCalls=0,unexpectedCalls=0,verificationCalls=0;
+let providerCalls=0,unexpectedCalls=0,verificationCalls=0,catalogCalls=0;
 // Wrangler 4.170 bundles Miniflare 5, whose constructor takes structured options.
 const mf=new Miniflare(convertV4MiniflareOptions({
  modules:true,scriptPath:fileURLToPath(new URL('../worker.mjs',import.meta.url)),
  compatibilityDate:'2025-09-01',cf:false,
  durableObjects:{MENU_QUOTA:{className:'MenuQuota',useSQLite:true},MENU_JOB:{className:'MenuJob',useSQLite:true}},
- bindings:{REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
+ bindings:{...(isolated?{STAGING_ORIGIN:stageOrigin,STAGING_AI_ENABLED:'true'}:{}),REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
  outboundService:async request=>{
   if(request.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'&&request.method==='POST'){
-   verificationCalls++;return Response.json({success:true,hostname:'anufriev163.github.io',action:'menu'});
+   verificationCalls++;return Response.json({success:true,hostname:new URL(origin).hostname,action:'menu'});
+  }
+  if(isolated&&request.url.startsWith('https://world.openfoodfacts.org/api/v3/taxonomy_suggestions?')&&request.method==='GET'){
+   catalogCalls++;assert.equal(new URL(request.url).searchParams.get('string'),'тестовая крупа');return Response.json({suggestions:['Тестовая крупа']});
   }
   if(request.url!=='https://anymodel.org/v1/chat/completions'||request.method!=='POST'){unexpectedCalls++;return new Response('Blocked external request',{status:503})}
   const body=await request.json();assert.equal(body.model,'claude-haiku-5-5');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
@@ -39,11 +46,11 @@ const mf=new Miniflare(convertV4MiniflareOptions({
  }
 }));
 
-const appUrl=origin+'/ladno/';
-const api='https://ladno.anufrievdenis1996-4f6.workers.dev';
-const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
-const catalog=await readFile(new URL('../catalog-prices.json',import.meta.url),'utf8');
-let browser,page,starts=0,acks=0,lostStart=false;const trace=[],errors=[];
+const appUrl=origin+(isolated?'/':'/ladno/');
+const api=stageOrigin||'https://ladno.anufrievdenis1996-4f6.workers.dev';
+const html=await readFile(new URL(isolated?'../.staging-build/index.html':'../index.html',import.meta.url),'utf8');
+const catalog=await readFile(new URL(isolated?'../.staging-build/catalog-prices.json':'../catalog-prices.json',import.meta.url),'utf8');
+let browser,page,starts=0,acks=0,lostStart=false;const trace=[],errors=[],unexpectedBrowserHosts=[];
 try{
  browser=await engine.launch({headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
@@ -51,14 +58,14 @@ try{
  await context.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url()),method=request.method();
   if(request.url()===appUrl&&method==='GET')return route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:html});
-  if(request.url()==='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json'&&method==='GET')return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin},body:catalog});
-  if(url.origin!==api)return route.abort();
+  if(request.url()===(isolated?origin+'/catalog-prices.json':'https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json')&&method==='GET')return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin},body:catalog});
+  if(url.origin!==api){if(isolated)unexpectedBrowserHosts.push(url.hostname);return route.abort()}
   const headers=await request.allHeaders();
   // Forward only the headers the application API needs. Avoid stale browser
   // content lengths, transfer encoding and host metadata in local dispatch.
-  const forward={Origin:origin,'CF-Connecting-IP':'203.0.113.1'};
+  const forward={'CF-Connecting-IP':'203.0.113.1',...(isolated?(headers.origin?{Origin:headers.origin}:{}):{Origin:origin})};
   for(const name of ['content-type','x-menu-session','access-control-request-method','access-control-request-headers'])if(headers[name])forward[name]=headers[name];
-  const response=await mf.dispatchFetch('https://local.test'+url.pathname+url.search,{method,headers:forward,...(method==='POST'?{body:request.postData()}: {})});
+  const response=await mf.dispatchFetch((stageOrigin||'https://local.test')+url.pathname+url.search,{method,headers:forward,...(method==='POST'?{body:request.postData()}: {})});
   let code=null;try{const data=await response.clone().json();code=typeof data.code==='string'&&/^[A-Z_]{1,50}$/.test(data.code)?data.code:null}catch{}
   trace.push({method,path:url.pathname,status:response.status,code});
   if(url.pathname==='/api/jobs/start'&&method==='POST'){
@@ -93,6 +100,12 @@ try{
  await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
  await page.getByRole('heading',{name:'На какие дни готовим?'}).waitFor();
  await next();
+ if(isolated){
+  await page.getByRole('searchbox',{name:'Найти продукт'}).fill('тестовая крупа');
+  await page.getByRole('button',{name:'Поискать в Open Food Facts'}).click();
+  await page.getByRole('button',{name:'Тестовая крупа',exact:true}).waitFor();
+  assert.equal(catalogCalls,1);
+ }
  await page.locator('[data-act="skip-week-preferences"]').click();
  await page.locator('#budget-amount').fill('4500');
  await page.locator('[data-act="next"]').click();
@@ -107,7 +120,7 @@ try{
  assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
  await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
  assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,7);assert.equal(verificationCalls,1);assert.equal(unexpectedCalls,0);
- const afterAck=await mf.dispatchFetch('https://local.test/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1'},body:JSON.stringify({token:recovery.token})});
+ const afterAck=await mf.dispatchFetch((stageOrigin||'https://local.test')+'/api/jobs/status',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.1'},body:JSON.stringify({token:recovery.token})});
  assert.equal(afterAck.status,404);
  for(const day of await page.locator('.week-day:not(:disabled)').all()){
   await day.click();assert.equal(await page.locator('.meal-open').count(),3);
@@ -115,9 +128,9 @@ try{
  await page.locator('nav [data-val="shopping"]').click();
  const checkbox=page.locator('input[data-check="oats"]');await checkbox.check();
  await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
- assert.deepEqual(errors,[]);
- console.log(JSON.stringify({browser:engineName+' mobile viewport',days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
+ assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
+ console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
 }catch(error){
- console.error(JSON.stringify({trace,starts,acks,providerCalls,verificationCalls,unexpectedCalls,pageErrors:errors,ui:page?await page.locator('main').innerText({timeout:3000}).catch(()=>null):null},null,2));
+ console.error(JSON.stringify({trace,starts,acks,providerCalls,verificationCalls,unexpectedCalls,unexpectedBrowserHosts,pageErrors:errors,ui:page?await page.locator('main').innerText({timeout:3000}).catch(()=>null):null},null,2));
  throw error;
 }finally{await browser?.close();await mf.dispose()}

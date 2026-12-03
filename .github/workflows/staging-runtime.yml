@@ -24,3 +24,9 @@ jobs:
         run: node scripts/staging-runtime.mjs
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }}
+      - run: npm run build:staging
+      - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated
+      - if: matrix.browser == 'chromium'
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: npx --no-install wrangler deploy --config wrangler.staging.toml --dry-run --outdir artifacts/staging-dry-run

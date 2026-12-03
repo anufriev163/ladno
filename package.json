@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.mjs",
     "build": "node scripts/build-frontend.mjs",
+    "build:staging": "node scripts/build-frontend.mjs --staging",
     "check:build": "node scripts/build-frontend.mjs --check",
     "test": "npm run check:build && node --test"
   },

@@ -1,0 +1,34 @@
+name = "ladno-staging"
+main = "worker.mjs"
+compatibility_date = "2025-09-01"
+workers_dev = false
+preview_urls = false
+keep_vars = false
+
+[assets]
+directory = "./.staging-build"
+run_worker_first = ["/api/*", "/health", "/version"]
+
+[vars]
+STAGING_ORIGIN = "https://ladno-staging.anufrievdenis1996-4f6.workers.dev"
+STAGING_AI_ENABLED = "false"
+DAILY_AI_LIMIT = "7"
+DAILY_TEST_AI_LIMIT = "7"
+MAX_ACTIVE_AI = "1"
+REQUIRE_TURNSTILE = "true"
+
+[[durable_objects.bindings]]
+name = "MENU_QUOTA"
+class_name = "MenuQuota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MenuQuota"]
+
+[[durable_objects.bindings]]
+name = "MENU_JOB"
+class_name = "MenuJob"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["MenuJob"]

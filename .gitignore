@@ -1,0 +1,4 @@
+/.staging-build/
+/.wrangler/
+/artifacts/
+/node_modules/
