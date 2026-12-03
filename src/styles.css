@@ -660,9 +660,37 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .job-preview-recipe p{margin:3px 0}
 .loading{flex-direction:column}
 
-.plan-shopping-link{margin:0 0 var(--s4)}
-.shopping-filter{display:flex;flex-wrap:wrap;gap:var(--s2);margin:0 0 var(--s4)}
-.shopping-filter button{flex:1 1 auto;min-height:44px;padding:var(--s2) var(--s3)}
-.shopping-filter button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+/* Result screens: clear action hierarchy on a phone, calmer shopping rows. */
+.result-eyebrow{margin:0 0 6px;font-size:.6875rem;line-height:1.45;letter-spacing:.11em;font-weight:750;color:#3c581f}
+.plan-hero{max-width:780px;padding:20px;margin:0 0 18px;border:1px solid var(--surface-line);border-radius:24px;background:linear-gradient(140deg,#f7faef,#eef5e1)}
+.plan-page .plan-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0}
+.plan-page .plan-heading h1{margin:0;font-size:clamp(1.55rem,7vw,2.25rem);line-height:1.05;letter-spacing:-.045em}
+.plan-page .plan-heading>div{min-width:0}
+.plan-page .refresh-pill{flex:0 0 auto;padding:8px 10px;gap:5px;min-height:44px;background:white;border-color:var(--surface-line);color:#384c24;border-radius:12px;font-size:.8125rem}
+.plan-summary{margin:10px 0 15px;color:#516047;font-size:.875rem;line-height:1.4;font-variant-numeric:tabular-nums}
+.plan-summary span{margin-inline:2px}
+.plan-shopping-link{display:grid;grid-template-columns:20px minmax(0,1fr) 20px;align-items:center;gap:10px;width:100%;min-height:52px;padding:11px 15px;border:1px solid #293d18;border-radius:14px;background:#293d18;color:white;font-size:.9375rem;font-weight:700;text-align:left;overflow-wrap:anywhere;line-height:1.2}
+.plan-shopping-link svg{width:20px;height:20px}
+.plan-shopping-arrow{font-size:1.25rem;text-align:right}
+.shopping-heading{margin:0 0 14px}
+.shopping-heading h1{margin:0;font-size:clamp(2rem,8vw,2.7rem);line-height:1.05;letter-spacing:-.045em}
+.shopping-page .shopping-summary{background:#f1f6e8;border-color:#dbe7cb}
+.shopping-page .shopping-total .amount{color:#293d18;letter-spacing:-.035em}
+.shopping-page .checklist-heading{align-items:center}
+.shopping-page .copy-button{min-height:44px;padding:7px 12px;font-size:.8125rem;font-weight:700}
+.shopping-page .copy-button:disabled{opacity:.55}
+.shopping-filter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:3px;margin:0 0 var(--s4);background:#f0f3eb;border:1px solid var(--surface-line);border-radius:15px}
+.shopping-filter button{min-width:0;min-height:44px;padding:6px;border:1px solid transparent;border-radius:11px;color:#43533b;background:none;font-size:.8125rem;font-weight:650}
+.shopping-filter button[aria-pressed="true"]{background:#fff;border-color:#d2dfc1;color:#293d18;box-shadow:0 1px 3px #25341715}
+.shopping-page .grocery-group{background:#fff;padding-top:10px}
+.shopping-page .grocery-group h3{margin:0;font-size:.8125rem;line-height:1.25;letter-spacing:.01em;color:#3c581f}
+.shopping-page .grocery-group .grocery{gap:6px 12px}
+.shopping-page .grocery-check{gap:11px}
+.shopping-page .grocery-check input{border-radius:8px;flex-basis:24px;width:24px;height:24px}
+.shopping-page .grocery.done .itemname{color:#646b61}
+.shopping-page .grocery .quantity{font-weight:600;color:#425234}
+.shopping-page .grocery .purchase-need{font-weight:400}
+@media(max-width:359px){.plan-hero{padding:14px}.plan-page .plan-heading{gap:8px}.plan-page .refresh-pill{padding-inline:7px}.shopping-filter button{font-size:.77rem}}
+@media(hover:hover) and (pointer:fine){.plan-shopping-link:hover{background:#3a5225}.shopping-filter button:not([aria-pressed="true"]):hover{background:#e5eedc}}
 
 .connection-notice{margin:0 0 var(--s4)}

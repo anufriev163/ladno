@@ -660,10 +660,38 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .job-preview-recipe p{margin:3px 0}
 .loading{flex-direction:column}
 
-.plan-shopping-link{margin:0 0 var(--s4)}
-.shopping-filter{display:flex;flex-wrap:wrap;gap:var(--s2);margin:0 0 var(--s4)}
-.shopping-filter button{flex:1 1 auto;min-height:44px;padding:var(--s2) var(--s3)}
-.shopping-filter button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+/* Result screens: clear action hierarchy on a phone, calmer shopping rows. */
+.result-eyebrow{margin:0 0 6px;font-size:.6875rem;line-height:1.45;letter-spacing:.11em;font-weight:750;color:#3c581f}
+.plan-hero{max-width:780px;padding:20px;margin:0 0 18px;border:1px solid var(--surface-line);border-radius:24px;background:linear-gradient(140deg,#f7faef,#eef5e1)}
+.plan-page .plan-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0}
+.plan-page .plan-heading h1{margin:0;font-size:clamp(1.55rem,7vw,2.25rem);line-height:1.05;letter-spacing:-.045em}
+.plan-page .plan-heading>div{min-width:0}
+.plan-page .refresh-pill{flex:0 0 auto;padding:8px 10px;gap:5px;min-height:44px;background:white;border-color:var(--surface-line);color:#384c24;border-radius:12px;font-size:.8125rem}
+.plan-summary{margin:10px 0 15px;color:#516047;font-size:.875rem;line-height:1.4;font-variant-numeric:tabular-nums}
+.plan-summary span{margin-inline:2px}
+.plan-shopping-link{display:grid;grid-template-columns:20px minmax(0,1fr) 20px;align-items:center;gap:10px;width:100%;min-height:52px;padding:11px 15px;border:1px solid #293d18;border-radius:14px;background:#293d18;color:white;font-size:.9375rem;font-weight:700;text-align:left;overflow-wrap:anywhere;line-height:1.2}
+.plan-shopping-link svg{width:20px;height:20px}
+.plan-shopping-arrow{font-size:1.25rem;text-align:right}
+.shopping-heading{margin:0 0 14px}
+.shopping-heading h1{margin:0;font-size:clamp(2rem,8vw,2.7rem);line-height:1.05;letter-spacing:-.045em}
+.shopping-page .shopping-summary{background:#f1f6e8;border-color:#dbe7cb}
+.shopping-page .shopping-total .amount{color:#293d18;letter-spacing:-.035em}
+.shopping-page .checklist-heading{align-items:center}
+.shopping-page .copy-button{min-height:44px;padding:7px 12px;font-size:.8125rem;font-weight:700}
+.shopping-page .copy-button:disabled{opacity:.55}
+.shopping-filter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:3px;margin:0 0 var(--s4);background:#f0f3eb;border:1px solid var(--surface-line);border-radius:15px}
+.shopping-filter button{min-width:0;min-height:44px;padding:6px;border:1px solid transparent;border-radius:11px;color:#43533b;background:none;font-size:.8125rem;font-weight:650}
+.shopping-filter button[aria-pressed="true"]{background:#fff;border-color:#d2dfc1;color:#293d18;box-shadow:0 1px 3px #25341715}
+.shopping-page .grocery-group{background:#fff;padding-top:10px}
+.shopping-page .grocery-group h3{margin:0;font-size:.8125rem;line-height:1.25;letter-spacing:.01em;color:#3c581f}
+.shopping-page .grocery-group .grocery{gap:6px 12px}
+.shopping-page .grocery-check{gap:11px}
+.shopping-page .grocery-check input{border-radius:8px;flex-basis:24px;width:24px;height:24px}
+.shopping-page .grocery.done .itemname{color:#646b61}
+.shopping-page .grocery .quantity{font-weight:600;color:#425234}
+.shopping-page .grocery .purchase-need{font-weight:400}
+@media(max-width:359px){.plan-hero{padding:14px}.plan-page .plan-heading{gap:8px}.plan-page .refresh-pill{padding-inline:7px}.shopping-filter button{font-size:.77rem}}
+@media(hover:hover) and (pointer:fine){.plan-shopping-link:hover{background:#3a5225}.shopping-filter button:not([aria-pressed="true"]):hover{background:#e5eedc}}
 
 .connection-notice{margin:0 0 var(--s4)}
 </style></head><body><div id="app"></div><script>
@@ -1853,7 +1881,7 @@ function plan(){
  if(!s.plan.length){emptyView('Меню','Составьте меню на неделю.');return}
  const day=selectedMenuDay(),entries=s.plan.map((p,i)=>({...p,index:i})).filter(p=>p.day===day).sort((a,b)=>['Завтрак','Обед','Ужин','Перекусы'].indexOf(a.meal)-['Завтрак','Обед','Ужин','Перекусы'].indexOf(b.meal));
  app.innerHTML=head(false)+
- '<main class="tab-content plan-page"><div class="section-heading plan-heading"><h1>Меню на неделю</h1><button class="secondary refresh-pill" data-act="weekly-start" aria-label="Составить заново" title="Составить заново"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 8a7.5 7.5 0 0 1 12-2L20 12M4 12l2.5 6a7.5 7.5 0 0 0 12-2"/></svg><span>Составить заново</span></button></div>'+resumeNotice()+(total()>s.budget?'<p class="notice" role="status">По известным ценам выше бюджета на '+money(total()-s.budget)+'.</p>':missingPrices()?'<p class="notice" role="status">У '+missingPrices()+' позиций нет цены. Соблюдение бюджета пока не подтверждено; укажите цены в покупках.</p>':'')+'<button type="button" class="secondary plan-shopping-link" data-act="view" data-val="shopping">К списку покупок <span aria-hidden="true">→</span></button>'+daySelector(day)+'<div class="week-grid single-day"><section class="day-section" aria-label="'+esc(fullDays[day])+'"><div class="day-heading"><h2>'+esc(fullDays[day])+'</h2><span class="day-count">'+entries.length+' '+mealCountLabel(entries.length)+'</span></div><div class="day-meals">'+entries.map(p=>{
+ '<main class="tab-content plan-page"><section class="plan-hero" aria-labelledby="plan-title"><div class="plan-heading"><div><p class="result-eyebrow">ПЛАН ПИТАНИЯ</p><h1 id="plan-title">Меню на неделю</h1></div><button class="secondary refresh-pill" data-act="weekly-start" aria-label="Составить заново" title="Составить заново"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 8a7.5 7.5 0 0 1 12-2L20 12M4 12l2.5 6a7.5 7.5 0 0 0 12-2"/></svg><span>Заново</span></button></div><p class="plan-summary">'+s.days.length+' '+(s.days.length===1?'день':s.days.length<=4?'дня':'дней')+' <span aria-hidden="true">·</span> '+s.plan.length+' '+mealCountLabel(s.plan.length)+'</p><button type="button" class="plan-shopping-link" data-act="view" data-val="shopping"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h2l2 11h12l2-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg><span>К списку покупок</span><span class="plan-shopping-arrow" aria-hidden="true">→</span></button></section>'+resumeNotice()+(total()>s.budget?'<p class="notice" role="status">По известным ценам выше бюджета на '+money(total()-s.budget)+'.</p>':missingPrices()?'<p class="notice" role="status">У '+missingPrices()+' позиций нет цены. Соблюдение бюджета пока не подтверждено; укажите цены в покупках.</p>':'')+daySelector(day)+'<div class="week-grid single-day"><section class="day-section" aria-label="'+esc(fullDays[day])+'"><div class="day-heading"><h2>'+esc(fullDays[day])+'</h2><span class="day-count">'+entries.length+' '+mealCountLabel(entries.length)+'</span></div><div class="day-meals">'+entries.map(p=>{
  const r=recipes[p.id],n=s.children?null:calcNutrition(r);
  return '<article class="meal"><button class="meal-open" data-act="recipe" data-val="'+p.index+'" aria-label="Открыть рецепт: '+esc(r.name)+'"><span class="mealinfo"><small>'+esc(p.meal)+' · '+r.time+' мин</small><b>'+esc(r.name)+'</b>'+(n?'<span class="meal-energy">≈ '+Math.round(n[0])+' ккал</span>':'')+'</span><svg class="meal-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></article>';
  }).join('')+'</div>'+selectedDayNutritionMarkup(day)+'</section></div>'+
@@ -1871,7 +1899,7 @@ function shopping(){
  const progress=b.length?Math.round(done/b.length*100):0;
  const budgetText=overBudget?(unpriced?'По известным ценам выше бюджета на ':'Выше бюджета на ')+money(cost-s.budget):unpriced?'Не все цены известны':'Остаток ≈ '+money(s.budget-cost);
  const sources='<details class="info-details"><summary>Источники цен</summary><p>'+coverage+'% расчётной суммы · '+referenced+' из '+b.length+' позиций имеют ценовой ориентир из каталога пятёрочки за последние 7 дней. '+(stale?stale+' позиций — более старые ориентиры. ':'')+'Свои цены: '+manual+' из '+b.length+'. '+(expired?expired+' своих цен устарели и заменены справочными. ':'')+'Остальные позиции — оценки или неизвестные цены. Регион, наличие и цена на кассе автоматически не проверены.</p></details>';
- app.innerHTML=head(false)+'<main class="tab-content shopping-page"><h1>Покупки</h1>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small>Стоимость</small><div class="amount">'+(unpriced?'От ':'≈ ')+money(cost)+'</div></div><button type="button" class="shopping-budget-row" data-act="budget-edit" aria-label="Изменить бюджет: '+esc(money(s.budget))+'"><span>Бюджет</span><b>'+money(s.budget)+' <span class="budget-chevron" aria-hidden="true">›</span></b></button><p class="budget-note '+(overBudget?'is-over-budget':'')+'">'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p>'+(s.pantry.length?'<p class="small-note">Домашние продукты считаются имеющимися в достаточном количестве.</p>':'')+'</div><section class="shopping-items" aria-label="Продукты">'+
+ app.innerHTML=head(false)+'<main class="tab-content shopping-page"><div class="shopping-heading"><p class="result-eyebrow">СПИСОК ПО МЕНЮ</p><h1>Покупки</h1></div>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small>Сумма по списку</small><div class="amount">'+(unpriced?'От ':'≈ ')+money(cost)+'</div></div><button type="button" class="shopping-budget-row" data-act="budget-edit" aria-label="Изменить бюджет: '+esc(money(s.budget))+'"><span>Бюджет</span><b>'+money(s.budget)+' <span class="budget-chevron" aria-hidden="true">›</span></b></button><p class="budget-note '+(overBudget?'is-over-budget':'')+'">'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p>'+(s.pantry.length?'<p class="small-note">Домашние продукты считаются имеющимися в достаточном количестве.</p>':'')+'</div><section class="shopping-items" aria-label="Продукты">'+
  ((s.allergies.length||s.customAllergies.length)?'<p class="small-note allergy-shopping-note" role="note">Проверьте состав и следы аллергенов на каждой упаковке.</p>':'')+'<div class="section-heading checklist-heading"><div><h2>Продукты</h2><span class="check-count" role="status">'+done+' из '+b.length+' куплено</span></div><button type="button" class="secondary copy-button" data-act="copy" aria-label="'+shoppingCopyLabel()+'"'+(!b.length||showOnlyUnbought&&done===b.length?' disabled':'')+'>Копировать</button></div><div class="shopping-progress"><progress value="'+done+'" max="'+Math.max(1,b.length)+'" aria-label="Куплено продуктов"></progress><span>'+progress+'%</span></div>'+
  '<div class="shopping-filter" role="group" aria-label="Что показать"><button type="button" class="secondary" data-act="shopping-filter" data-val="all" aria-pressed="'+!showOnlyUnbought+'">Все продукты</button><button type="button" class="secondary" data-act="shopping-filter" data-val="remaining" aria-pressed="'+showOnlyUnbought+'">Осталось купить</button></div>'+
  '<p class="notice shopping-empty" role="status"'+(b.length&&(!showOnlyUnbought||done!==b.length)?' hidden':'')+'>'+(b.length?'Всё куплено. Чтобы изменить отметку, откройте «Все продукты».':'Покупать ничего не нужно.')+'</p>'+
