@@ -31,7 +31,7 @@ if(staging){
  }
  const start='<div id="app">';
  if(template.split(start).length!==2)throw Error('Missing or duplicated app marker');
- template=template.replace('<head>','<head><meta name="robots" content="noindex,nofollow">').replace(start,'<p style="position:relative;z-index:1;margin:0;padding:6px 12px;text-align:center;background:#f1e8cb;color:#28241b;font-size:13px">Налегке · тестовая версия</p>'+start);
+ template=template.replace('<head>','<head><meta name="robots" content="noindex,nofollow">').replace(start,'<p style="position:relative;z-index:1;margin:0;padding:6px 12px;text-align:center;background:#f1e8cb;color:#28241b;font-size:13px">Налегке · тестовая версия · <a href="./demo" style="color:#24482e">Пример меню</a></p>'+start);
 }
 for(const token of ['<!-- @STYLES@ -->','<!-- @APP@ -->']){
  if(template.split(token).length!==2)throw Error('Missing or duplicated template marker: '+token);
@@ -44,9 +44,9 @@ if(staging){
  const dest=new URL('.staging-build/',root);
  await mkdir(dest,{recursive:true});
  if(!(await lstat(new URL('.staging-build',root))).isDirectory())throw Error('Staging asset directory must not be a symlink');
- const allowed=new Set(['index.html','catalog-prices.json','_headers']);
+ const allowed=new Set(['index.html','catalog-prices.json','demo.html','_headers']);
  if((await readdir(dest,{withFileTypes:true})).some(entry=>!entry.isFile()||!allowed.has(entry.name)))throw Error('Unexpected files in staging asset directory; move them before building');
- await Promise.all([writeFile(new URL('index.html',dest),output),writeFile(new URL('catalog-prices.json',dest),await read('catalog-prices.json')),writeFile(new URL('_headers',dest),'/*\n  X-Robots-Tag: noindex, nofollow\n')]);
+ await Promise.all([writeFile(new URL('index.html',dest),output),writeFile(new URL('catalog-prices.json',dest),await read('catalog-prices.json')),writeFile(new URL('demo.html',dest),await read('src/staging-demo.html')),writeFile(new URL('_headers',dest),'/*\n  X-Robots-Tag: noindex, nofollow\n')]);
  console.log('Built isolated staging assets in .staging-build');
 }else if(process.argv.includes('--check')){
  if(await read('index.html')!==output){console.error('index.html is stale. Run npm run build and commit the result.');process.exitCode=1}

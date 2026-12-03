@@ -112,9 +112,13 @@ async function route(request,env,ctx){
   }
   return backend.fetch(request,env,ctx);
  }
- if((method==='GET'||method==='HEAD')&&['/','/index.html','/catalog-prices.json'].includes(path)){
-  const assetUrl=new URL(path==='/'?'/index.html':path,origin);
-  return env.ASSETS.fetch(new Request(assetUrl,{method}));
+ if((method==='GET'||method==='HEAD')&&['/','/index.html','/catalog-prices.json','/demo'].includes(path)){
+  const assetUrl=new URL(path==='/'?'/index.html':path==='/demo'?'/demo.html':path,origin);
+  const asset=await env.ASSETS.fetch(new Request(assetUrl,{method}));
+  if(path!=='/demo')return asset;
+  const headers=new Headers(asset.headers);
+  headers.set('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  return new Response(asset.body,{status:asset.status,headers});
  }
  return new Response('Not found',{status:404});
 }

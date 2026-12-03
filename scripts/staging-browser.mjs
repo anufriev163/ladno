@@ -144,6 +144,34 @@ try{
   await field.fill(invite);
   await page.getByRole('button',{name:'Войти'}).click();
   await page.getByRole('button',{name:'Начать',exact:true}).waitFor();
+  if(paused){
+   const before=trace.length;
+   await page.waitForFunction(()=>localStorage.getItem('ladno-v1')!==null);
+   const mainState=()=>page.evaluate(()=>{
+    const {profileComplete,plan,checked,step}=JSON.parse(localStorage.getItem('ladno-v1')||'{}');
+    return {profileComplete,plan,checked,step};
+   });
+   const untouched=await mainState();
+   await page.getByRole('link',{name:'Пример меню'}).click();
+   await page.getByRole('heading',{name:'Пример меню на неделю'}).waitFor();
+   const dayButtons=await page.getByRole('navigation',{name:'Дни недели'}).getByRole('button').all();
+   assert.equal(dayButtons.length,7);
+   for(const button of dayButtons){await button.click();assert.equal(await page.locator('#meals details').count(),3)}
+   await page.locator('#meals summary').first().click();
+   assert.equal(await page.locator('#meals details[open]').count(),1);
+   await page.getByRole('button',{name:'Покупки'}).click();
+   const oats=page.getByRole('checkbox',{name:/Овсяные хлопья.*350 г.*1.*500 г/});
+   await oats.check();
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.getByRole('button',{name:'Покупки'}).click();
+   assert.ok(await oats.isChecked());
+   await oats.uncheck();
+   assert.deepEqual(await mainState(),untouched);
+   assert.deepEqual(trace.slice(before).filter(x=>x.path.startsWith('/api/')),[]);
+   await page.getByRole('link',{name:'К приложению',exact:false}).click();
+   await page.getByRole('button',{name:'Начать',exact:true}).waitFor();
+   console.log('Offline demo: 21 meals, recipes, package counts, saved checks, no profile/API');
+  }
   const session=(await context.cookies(origin)).find(c=>c.name==='__Host-ladno-beta');
   assert.ok(session?.secure&&session.httpOnly);assert.equal(session.sameSite,'Strict');
  }

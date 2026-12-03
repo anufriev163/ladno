@@ -38,7 +38,7 @@ test('missing configuration, wrong host and anonymous paths never get an asset o
  const page=await call(env);
  assert.match(await page.text(),/Код приглашения/);
  assert.equal(page.headers.get('cache-control'),'private, no-store');assert.equal(page.headers.get('x-robots-tag'),'noindex, nofollow');
- for(const path of ['/index.html','/catalog-prices.json','/version','/health','/api/products?q=rice','//index.html','/%69ndex.html']){
+ for(const path of ['/index.html','/catalog-prices.json','/demo','/demo.html','/version','/health','/api/products?q=rice','//index.html','/%69ndex.html']){
   const r=await call(env,path);
   assert.equal(r.status,401,path);assert.deepEqual(await r.json(),{code:'BETA_INVITE_REQUIRED'});
  }
@@ -65,7 +65,11 @@ test('signed sessions cover the page and API, and logout clears the host-only co
  const page=await call(env,'/',withCookie(cookie));
  assert.equal(await page.text(),'private asset');
  assert.equal(await (await call(env,'/catalog-prices.json',withCookie(cookie))).text(),'private asset');
- assert.deepEqual(reads,['/index.html','/catalog-prices.json']);
+ const demo=await call(env,'/demo',withCookie(cookie));
+ assert.equal(demo.status,200);assert.match(demo.headers.get('content-security-policy'),/default-src 'none'/);
+ assert.match(demo.headers.get('cache-control'),/no-store/);
+ assert.equal((await call(env,'/demo.html',withCookie(cookie))).status,404);
+ assert.deepEqual(reads,['/index.html','/catalog-prices.json','/demo.html']);
  const version=await call(env,'/version',withCookie(cookie));
  assert.equal(version.status,200);assert.equal((await version.json()).stageStatus,'generation-paused');
  assert.equal(version.headers.get('cache-control'),'private, no-store');
