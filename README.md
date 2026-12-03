@@ -116,7 +116,7 @@ The Infrastructure preflight workflow runs on audit-branch pushes (or manual dis
 
 ### Local staging runtime (no deployment)
 
-The `Local staging runtime` workflow runs the unchanged Worker in Miniflare/workerd using actual local SQLite Durable Object storage and automatic alarms. All outbound Worker requests are intercepted; only a synthetic Haiku response is returned, with no external provider calls or real credentials. It verifies seven days and 21 meal slots, exact provider-call count, duplicate start, authorization, foreign-token rejection and acknowledgement cleanup. Locally run `npm ci --ignore-scripts` and `node scripts/staging-runtime.mjs`. This is a local runtime integration gate, not a deployed Cloudflare staging Worker, live model acceptance or proof of production migrations.
+The `Local staging runtime` workflow runs the unchanged Worker in Miniflare/workerd using actual local SQLite Durable Object storage and automatic alarms. All outbound Worker requests are intercepted; only a synthetic model response is returned, with no external provider calls or real credentials. It verifies seven days and 21 meal slots, exact provider-call count, duplicate start, authorization, foreign-token rejection and acknowledgement cleanup. Locally run `npm ci --ignore-scripts` and `node scripts/staging-runtime.mjs`. This is a local runtime integration gate, not a deployed Cloudflare staging Worker, live model acceptance or proof of production migrations.
 
 ### Browser-to-runtime E2E
 
@@ -127,3 +127,9 @@ The staging workflow runs Chromium and WebKit in mobile viewports against the un
 The `CI dependency audit` workflow audits the checked-in tooling lockfile used by the local runtime and offline browser checks, without installing packages or running lifecycle scripts. It saves the lockfile and npm audit JSON as short-lived artifacts, reports vulnerability counts, and fails on high or critical findings or audit failure. Application code has no runtime npm dependencies. Miniflare's `ws` is pinned to 8.23.0 for [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr); remove the override once upstream includes a patched version and verify with npm audit. The production smoke workflow also audits this lockfile before installing and invoking its local Wrangler binary. Independently installed tooling is not covered. Never run `npm audit fix --force` automatically.
 
 The dependency audit on the former Wrangler 4.44.0 resolution reported six high-severity affected packages (Wrangler, Miniflare, sharp, undici, ws and zod). All Wrangler commands now pin npm's proposed 4.170.0 fix; the updated audit and local runtime/browser checks must pass before this change is accepted. No automatic force-fix or live deployment was run.
+
+## v17 candidate: DeepSeek V4.1 Flash
+
+The audit-branch candidate uses the exact [AnyModel model ID](https://anymodel.org/en/pricing) `ds/deepseek-v4.1-flash` in both environments, with bounded JSON generation and no automatic provider fallback. Existing safety, budget, quota and session validations remain unchanged. The production smoke requires a valid recipe and no observed reasoning; weekly acceptance rejects previous Haiku evidence and checks the exact candidate fingerprint. Model diagnostics describe the requested model, not an independent provider attestation.
+
+This is not a production deployment. Leave the existing paused staging pilot untouched until its continuation and cleanup are verified. Before a production migration, confirm that pending jobs can be completed without interrupting users, verify the rollback baseline and recheck the weekly acceptance prerequisites. Local integration tests use synthetic provider replies.

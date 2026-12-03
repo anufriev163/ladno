@@ -108,7 +108,7 @@ jobs:
           mkdir -p diagnostics
           node --input-type=module <<'NODE'
           import {readFile,writeFile} from 'node:fs/promises';
-          import {releaseFingerprint} from './scripts/release-gate.mjs';
+          import {releaseFingerprint,releaseProviderModel} from './scripts/release-gate.mjs';
           const api='https://ladno.anufrievdenis1996-4f6.workers.dev';
           const origin='https://anufriev163.github.io';
           const report={checkedAt:new Date().toISOString(),runId:process.env.GITHUB_RUN_ID,result:'not_tested',deployment:process.env.DEPLOY_STATUS||'unknown'};
@@ -160,7 +160,7 @@ jobs:
                   let cost=0,valid=Array.isArray(raw?.plan)&&raw.plan.length===1&&x.day===0&&x.meal==='Обед'&&Number.isInteger(x.id)&&recipe?.type==='Обед'&&typeof recipe?.name==='string'&&typeof recipe?.method==='string'&&recipe?.ingredients&&Array.isArray(recipe.equipment)&&recipe.equipment.every(e=>req.profile.equipment.includes(e));
                   if(valid){const entries=Object.entries(recipe.ingredients);valid=entries.length>0&&entries.every(([id,n])=>{if(!Object.hasOwn(catalog,id)||!Number.isInteger(n)||n<1||n>limits[id])return false;const f=catalog[id];cost+=Math.ceil(n/f.package)*f.package*f.price/1000;return true})&&cost<=1500}
                   const generation=r.data.generation;
-                  report.generation.model=generation?.model==='claude-haiku-5-5'?generation.model:null;
+                  report.generation.model=generation?.model===releaseProviderModel?generation.model:null;
                   report.generation.reasoning=['disabled','returned'].includes(generation?.reasoning)?generation.reasoning:null;
                   report.generation.reasoningTokens=Number.isSafeInteger(generation?.reasoningTokens)?generation.reasoningTokens:null;
                   report.generation.verifiedSteps=recipe?.verifiedSteps===true&&Array.isArray(recipe?.steps)&&recipe.steps.length>0;

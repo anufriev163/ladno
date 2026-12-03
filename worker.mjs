@@ -48,8 +48,8 @@ function renderCookingSteps(recipe,catalog,ingredients,availableEquipment){
  if(Object.keys(ingredients).some(id=>!used.has(id)||(heatRequired(id)&&!cooked.has(id))||contaminated.has(id)))return null;
  return {method:lines.join(' '),equipment:[...equipment]};
 }
-const providerModel=env=>env.STAGING_ORIGIN!==undefined?'ds/deepseek-v4.1-flash':'claude-haiku-5-5';
-function providerBody(data,profile,catalog,candidates,env={}){
+const providerModel='ds/deepseek-v4.1-flash';
+function providerBody(data,profile,catalog,candidates){
  const slots=profile.days.length*profile.meals.length;
  const generate=data.mode==='generate';
  let prompt=generate?generatePrompt+' Верни компактный JSON. Бюджет — предел новых покупок; сначала используй packageRemainder в единицах покупки на семью. Максимум на рецепт — maxPerMeal, на день — maxPerDay, на весь запрос — maxTotal. Для одного дня не повторяй один и тот же продукт в нескольких блюдах, кроме масла; проверяй сумму и для масла.':compactPrompt;
@@ -66,7 +66,7 @@ function providerBody(data,profile,catalog,candidates,env={}){
   const {quantityLimits,dailyQuantityLimits,servingQuantityLimits,packageRemainders,...summary}=profile;
   profile=summary;
  }
- return {model:providerModel(env),thinking:{type:'disabled'},response_format:{type:'json_object'},messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify({profile,catalog,...(generate?{}:{candidates}),correction:String(data.correction||'').slice(0,500)})}],max_tokens:generate?Math.min(10000,Math.max(1600,1000+500*slots)):2000,stream:false};
+ return {model:providerModel,thinking:{type:'disabled'},response_format:{type:'json_object'},messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify({profile,catalog,...(generate?{}:{candidates}),correction:String(data.correction||'').slice(0,500)})}],max_tokens:generate?Math.min(10000,Math.max(1600,1000+500*slots)):2000,stream:false};
 }
 const customId=k=>typeof k==='string'&&/^user_[a-z0-9]{8,24}$/.test(k);
 const knownId=k=>ids.has(k)||Object.hasOwn(expandedCatalog,k);
@@ -346,7 +346,7 @@ async function runMenu(data,env,ip,diagnostic=false,signal){
    if(p.children)profile.goal='Обычное питание';
    const catalog=Object.fromEntries(Object.entries(data.catalog).map(([k,v])=>[k,{name:v.name,price:v.price,package:v.package,unit:v.unit}]));
    const candidates=(data.candidates||[]).map(x=>({id:x.id,name:x.name,type:x.type,time:x.time,ingredients:x.ingredients}));
-   const completion=providerBody(data,profile,catalog,candidates,env);
+   const completion=providerBody(data,profile,catalog,candidates);
    let upstream;try{upstream=await fetch('https://anymodel.org/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.ANYMODEL_API_KEY},body:JSON.stringify(completion),signal:controller.signal,redirect:'manual'});}catch(e){const name=String(e?.name||'');return send({error:'Provider connection failed',code:controller.signal.aborted?'TIMEOUT':'PROVIDER_NETWORK',stage:'fetch',kind:name==='TypeError'?'TypeError':name==='AbortError'?'AbortError':'Other'},502)}
    if(upstream.status>=300&&upstream.status<400)return send({error:'Unexpected provider redirect',code:'PROVIDER_REDIRECT',upstreamStatus:upstream.status},502);
    if(!upstream.ok)return send({error:'Generation temporarily unavailable',code:upstream.status===401||upstream.status===403?'PROVIDER_AUTH':upstream.status===402?'PROVIDER_BALANCE':upstream.status===429?'PROVIDER_LIMIT':upstream.status===404?'MODEL_UNAVAILABLE':'PROVIDER_HTTP',upstreamStatus:upstream.status},502);
@@ -632,7 +632,7 @@ export default {
   const pilotRun=pilot?pilotId(env):'';
   const ready=(!staging||env.STAGING_AI_ENABLED==='true'&&(!pilot||!!pilotRun))&&!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
   const readPaused=staging&&pilot&&!!pilotRun&&!!env.MENU_JOB&&!!env.MENU_QUOTA&&session.required&&session.configured;
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&!ready?{stageStatus:'generation-paused',...(readPaused?{jobStatusAvailable:true}:{})}:{}),version:'cloudflare-v16',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&!ready?{stageStatus:'generation-paused',...(readPaused?{jobStatusAvailable:true}:{})}:{}),version:'cloudflare-v17',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==allowedOrigin)return send({error:'Origin required'},403);
    const readOnly=!ready&&readPaused&&path==='/api/jobs/status';

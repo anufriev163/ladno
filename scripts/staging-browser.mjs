@@ -50,7 +50,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
    catalogCalls++;assert.equal(new URL(request.url).searchParams.get('string'),'тестовая крупа');return Response.json({suggestions:['Тестовая крупа']});
   }
   if(request.url!=='https://anymodel.org/v1/chat/completions'||request.method!=='POST'){unexpectedCalls++;return new Response('Blocked external request',{status:503})}
-  const body=await request.json();assert.equal(body.model,isolated?'ds/deepseek-v4.1-flash':'claude-haiku-5-5');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
+  const body=await request.json();assert.equal(body.model,'ds/deepseek-v4.1-flash');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
   const day=JSON.parse(body.messages[1].content).profile.days[0];
   attempts.push(day);providerCalls++;await delay(1200);
   if(failSixth&&day===5)return Response.json({}, {status:503});
