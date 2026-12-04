@@ -1,11 +1,11 @@
 const STAGING_ORIGIN='';
 const STAGING_PAUSED_MESSAGE='Подбор на тестовом стенде выключен. Анкета осталась на этом устройстве.';
 const CLOUD_API='https://ladno.anufrievdenis1996-4f6.workers.dev';
-const RAILWAY_API='https://ladno-production.up.railway.app';
 const PUBLIC_PRICE_URL='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json';
 const onStaging=!!STAGING_ORIGIN&&location.origin===STAGING_ORIGIN;
 const productApi=STAGING_ORIGIN?(onStaging?STAGING_ORIGIN:null):CLOUD_API;
-const API_BASES=STAGING_ORIGIN?(onStaging?[STAGING_ORIGIN]:[]):[CLOUD_API,...new Set([location.hostname.endsWith('.github.io')?RAILWAY_API:location.origin,RAILWAY_API])].filter((v,i,a)=>a.indexOf(v)===i);
+// Never fail over from the verified menu Worker to an obsolete or unconfigured origin.
+const API_BASES=productApi?[productApi]:[];
 const weeklyResumeKey='ladno-weekly-v1',weeklyResumeLifetime=48*60*60*1000;
 function resumeIsCurrent(value){return typeof value?.fingerprint==='string'&&Number.isInteger(value.next)&&value.next>0&&value.next<s.days.length&&Number.isFinite(value.checkedAt)&&Date.now()-value.checkedAt>=0&&Date.now()-value.checkedAt<weeklyResumeLifetime&&Array.isArray(value.accepted?.recipes)&&Array.isArray(value.accepted?.plan)}
 function readWeeklyResume(){try{const stored=JSON.parse(localStorage.getItem(weeklyResumeKey)||'null');if(resumeIsCurrent(stored))return stored;localStorage.removeItem(weeklyResumeKey)}catch{}return {}}

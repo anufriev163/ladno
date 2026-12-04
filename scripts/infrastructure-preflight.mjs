@@ -12,15 +12,13 @@ async function probe(url,html=false){
   return {...result,json:true,version:typeof data?.version==='string'&&/^[a-z0-9.-]{1,48}$/i.test(data.version)?data.version:null,ready:data?.ready===true,staticReady:data?.staticReady===true,structured:data?.capabilities?.includes('structured-recipe-steps')===true,durable:data?.capabilities?.includes('durable-weekly-jobs')===true,generation:data?.capabilities?.includes('generate-recipes')===true};
  }catch{return {unreachable:true}}
 }
-const [worker,railway,pages]=await Promise.all([
+const [worker,pages]=await Promise.all([
  probe('https://ladno.anufrievdenis1996-4f6.workers.dev/version'),
- probe('https://ladno-production.up.railway.app/version'),
  probe(origin+'/ladno/',true)
 ]);
-const report={checkedAt:new Date().toISOString(),commit:process.env.GITHUB_SHA??null,candidate,worker,railway,pages,
+const report={checkedAt:new Date().toISOString(),commit:process.env.GITHUB_SHA??null,candidate,worker,pages,
  workerReady:!!(worker.ok&&worker.cors&&worker.ready&&worker.structured&&worker.durable&&worker.generation),
  candidateVersionVisible:!!(candidate&&worker.version===candidate),
- railwayStaticVerified:!!(railway.ok&&railway.staticReady&&!railway.generation&&!railway.ready&&railway.version==='railway-static-v1'),
  pagesReachable:!!(pages.ok&&pages.html)};
 await mkdir('artifacts',{recursive:true});
 await writeFile('artifacts/infrastructure-preflight.json',JSON.stringify(report,null,2)+'\n');

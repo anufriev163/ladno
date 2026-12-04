@@ -11,6 +11,12 @@ const stage=config.match(/^STAGING_ORIGIN = "([^"]+)"$/m)[1];
 const prod='https://anufriev163.github.io';
 const prodWorker='https://ladno.anufrievdenis1996-4f6.workers.dev';
 
+function openFrontend(html,origin,fetch){
+ const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ const loc=new URL(origin),app={innerHTML:'',addEventListener(){}};
+ return new Function('document','localStorage','location','window','fetch',source+'\nreturn {API_BASES,productApi,refreshPublicPrices,serverCapability};')({querySelector:()=>app},{getItem:()=>null,setItem(){}},loc,{scrollTo(){}},fetch);
+}
+
 test('staging assets are separate, closed by default, and use only their own origin',async()=>{
  const production=file('index.html');
  execFileSync(process.execPath,['scripts/build-frontend.mjs','--staging'],{cwd:fileURLToPath(root)});
@@ -25,23 +31,33 @@ test('staging assets are separate, closed by default, and use only their own ori
  assert.equal(file('.staging-build/catalog-prices.json'),file('catalog-prices.json'));
  assert.ok(!readdirSync(new URL('.staging-build/',root)).includes('api-check.html'));
 
- const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
- const open=(origin,fetch)=>{
-  const loc=new URL(origin),app={innerHTML:'',addEventListener(){}};
-  return new Function('document','localStorage','location','window','fetch',source+'\nreturn {API_BASES,productApi,refreshPublicPrices,serverCapability};')({querySelector:()=>app},{getItem:()=>null,setItem(){}},loc,{scrollTo(){}},fetch);
- };
  const calls=[];
  const recording=async(url,options)=>{calls.push([url,options.credentials]);return Response.json({ready:false})};
- const onStage=open(stage,recording);
+ const onStage=openFrontend(html,stage,recording);
  assert.deepEqual(onStage.API_BASES,[stage]);assert.equal(onStage.productApi,stage);
  await onStage.refreshPublicPrices();await onStage.serverCapability();
  assert.deepEqual(calls,[[stage+'/catalog-prices.json','same-origin'],[stage+'/version','same-origin']]);
  calls.length=0;
  for(const other of [prod,prodWorker,'https://other.invalid']){
-  const wrong=open(other,recording);assert.deepEqual(wrong.API_BASES,[]);assert.equal(wrong.productApi,null);
+  const wrong=openFrontend(html,other,recording);assert.deepEqual(wrong.API_BASES,[]);assert.equal(wrong.productApi,null);
   await wrong.refreshPublicPrices();await wrong.serverCapability();
  }
  assert.deepEqual(calls,[]);
+});
+
+test('public frontend probes only the approved menu Worker even when it fails',async()=>{
+ const html=file('index.html');
+ assert.doesNotMatch(html,/up\.railway\.app/);
+ for(const origin of [prod,prodWorker,'https://other.invalid']){
+  const calls=[];
+  const front=openFrontend(html,origin,async(url,options)=>{
+   calls.push([url,options.credentials]);throw Error('Network unavailable');
+  });
+  assert.deepEqual(front.API_BASES,[prodWorker]);
+  assert.equal(front.productApi,prodWorker);
+  assert.deepEqual(await front.serverCapability(),{mode:'local'});
+  assert.deepEqual(calls,[[prodWorker+'/version','omit']]);
+ }
 });
 
 test('staging Worker refuses the production host and requests from other origins',async()=>{

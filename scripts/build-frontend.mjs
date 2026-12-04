@@ -24,7 +24,7 @@ if(staging){
  if(js.split(marker).length!==2)throw Error('Missing or duplicated staging origin marker');
  js=js.replace(marker,'const STAGING_ORIGIN='+JSON.stringify(origin)+';');
  // Remove, rather than merely disable, all configured production endpoints.
- for(const name of ['CLOUD_API','RAILWAY_API','PUBLIC_PRICE_URL']){
+ for(const name of ['CLOUD_API','PUBLIC_PRICE_URL']){
   const declaration=new RegExp("^const "+name+"='[^']+';$",'gm');
   if([...js.matchAll(declaration)].length!==1)throw Error('Missing or duplicated production endpoint '+name);
   js=js.replace(declaration,'const '+name+'=null;');

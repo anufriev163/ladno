@@ -22,7 +22,7 @@ Before deploying this branch to the production Worker, create a Cloudflare Turns
 
 The Worker fails closed when verification is required but configuration is incomplete. The deployment workflow checks binding names before activating a version. CI sends the diagnostic key only to the project API and uses a separate durable quota. The public browser never receives the diagnostic key. The public limit remains 50 AI requests/day, with a separate cap of 12 diagnostic requests/day and at most four concurrent requests in each namespace; review total provider spend before increasing limits.
 
-Unrecognized custom food names remain user wishes, not validated ingredients. Only the curated catalog is eligible for generation. The old Railway implementation is not selected by the frontend because it does not advertise structured recipe validation. Price estimates remain based on a snapshot/reference catalog, not live local inventory.
+Unrecognized custom food names remain user wishes, not validated ingredients. Only the curated catalog is eligible for generation. The frontend uses only the configured Cloudflare menu Worker. It never falls back to the retired Railway endpoint or to the frontend host. Price estimates remain based on a snapshot/reference catalog, not live local inventory.
 
 Run `node --test` before deployment. Live production smoke and weekly acceptance must only run on main after the security bindings have been configured. No PR checks call the paid provider.
 
@@ -112,7 +112,7 @@ Offline checks include Chromium and WebKit, structured recipe and portion valida
 
 ### Read-only infrastructure preflight
 
-The Infrastructure preflight workflow runs on audit-branch pushes (or manual dispatch), with no credentials, deployment, paid AI calls, or writes to production. It probes the public Worker version, static Railway version and Pages HTML, reports CORS and declared capabilities, and compares the deployed Worker version with the candidate. A successful probe is not a staging or paid acceptance test. A version mismatch is reported as an expected pre-release condition; missing or unreachable services are reported separately. Use the job summary and sanitized JSON artifact to assess the next release gate. Production binding verification remains a separate authorized operation.
+The Infrastructure preflight workflow runs on audit-branch pushes (or manual dispatch), with no credentials, deployment, paid AI calls, or writes to production. It probes the public Worker version and Pages HTML, reports CORS and declared capabilities, and compares the deployed Worker version with the candidate. A successful probe is not a staging or paid acceptance test. A version mismatch is reported as an expected pre-release condition; missing or unreachable services are reported separately. Use the job summary and sanitized JSON artifact to assess the next release gate. Production binding verification remains a separate authorized operation.
 
 ### Local staging runtime (no deployment)
 
