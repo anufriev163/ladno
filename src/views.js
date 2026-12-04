@@ -165,7 +165,13 @@ function resumeNotice(){
  return resumeIsCurrent(weeklyResume)?'<div class="notice" role="status"><p>проверено '+weeklyResume.next+' из '+s.days.length+' дней.</p><button class="secondary" data-act="resume-week">Продолжить подбор</button></div>':'';
 }
 function reviewView(t,issue){app.innerHTML=head(false)+'<main class="tab-content narrow-page"><h1>'+t+'</h1>'+resumeNotice()+'<div class="empty-state"><p>'+esc(issue)+'. Обновите меню с учётом текущих параметров.</p><button class="primary" data-act="ai-generate">Составить заново</button></div></main>'+navigation()}
-function emptyView(t,d){app.innerHTML=head(false)+'<main class="tab-content narrow-page empty-page"><h1>'+t+'</h1>'+resumeNotice()+'<section class="empty-state"><svg class="empty-icon" viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+tabIcons[s.view==='shopping'?'shopping':'plan']+'</svg><h2>составьте меню на неделю</h2><p>'+(s.view==='shopping'?'список покупок появится автоматически.':'выберите дни, пожелания и бюджет.')+'</p><button class="primary" data-act="weekly-start">Составить меню</button></section></main>'+navigation()}
+function emptyView(t){
+ const shopping=s.view==='shopping';
+ const name=shopping?'Список покупок пока пуст':'На эту неделю ещё нет меню';
+ const description=shopping?'Составьте меню, и мы соберём все нужные продукты в один список.':'Выберите дни, вкусы и бюджет. Список покупок появится вместе с меню.';
+ app.innerHTML=head(false)+'<main class="tab-content narrow-page empty-page"><h1>'+esc(t)+'</h1>'+resumeNotice()+
+ '<section class="empty-state" aria-labelledby="empty-title"><div class="empty-copy"><span class="empty-icon-wrap" aria-hidden="true"><svg class="empty-icon" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+tabIcons[shopping?'shopping':'plan']+'</svg></span><h2 id="empty-title">'+name+'</h2><p>'+description+'</p><button class="primary" data-act="weekly-start">Составить меню <span aria-hidden="true">→</span></button></div><div class="empty-visual" aria-hidden="true"><div class="empty-paper"><div class="empty-paper-title">'+(shopping?'Покупки':'Меню недели')+'</div><div class="empty-paper-line"><i></i><b></b></div><div class="empty-paper-line"><i></i><b></b></div><div class="empty-paper-line"><i></i><b></b></div><div class="empty-paper-line"><i></i><b></b></div></div></div></section></main>'+navigation();
+}
 function menuVariety(plan,list=recipes){
  const counts=new Map();
  for(const slot of plan){
