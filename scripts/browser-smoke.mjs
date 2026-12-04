@@ -18,7 +18,7 @@ let count=0;
 try{
  for(const item of cases){
   if(wanted&&!item.name.startsWith(wanted))continue;
-  const browser=await item.engine.launch({headless:true});
+  const browser=await item.engine.launch({headless:true,...(item.engine===chromium&&process.env.STAGING_CHROMIUM_PATH?{executablePath:process.env.STAGING_CHROMIUM_PATH}:{})});
   try{
    const context=await browser.newContext({viewport:item.viewport,isMobile:!!item.mobile,hasTouch:!!item.mobile,deviceScaleFactor:item.mobile?2:1,locale:'ru-RU'});
    // Do not intercept same-origin navigations; WebKit's reload path is exercised normally.
@@ -98,13 +98,10 @@ try{
    await page.locator('[data-act="storage-retry"]').click();assert.equal(await warning.count(),0);
    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).checked.includes('oats')),true);
    await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');assert.equal(await checkbox.isChecked(),true);assert.equal(await progress.getAttribute('value'),'1');
-   await page.locator('.local-price-editor summary').click();
-   await page.locator('#local-price-city').fill('Самара');
-   await page.locator('[data-act="price-scope"]').click();
-   await page.locator('#local-price-id').selectOption('oats');
-   await page.locator('#local-price-value').fill('123.45');
-   await page.locator('#local-price-pack').fill('1001');
-   await page.locator('[data-act="price-save"]').click();
+   assert.equal(await page.locator('.local-price-editor').count(),0);
+   // Existing saved quotes still affect purchase amounts, but the edit UI is hidden.
+   await page.evaluate(()=>{const state=JSON.parse(localStorage.getItem('ladno-v1'));state.localPriceBook={store:'Пятёрочка',city:'Самара',rows:{oats:{unit:'г',pack:1001,cents:12345,weighted:false,updated:Date.now()}}};localStorage.setItem('ladno-v1',JSON.stringify(state));});
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
    await page.locator('.grocery').filter({has:page.locator('input[data-check="oats"]')}).getByText('своя цена').waitFor();
    const oatsRow=page.locator('.grocery').filter({has:checkbox});
    assert.equal(await oatsRow.locator('.quantity').innerText(),'1,001 кг');
@@ -129,21 +126,19 @@ try{
    if(!await checkbox.isChecked())await checkbox.check();
    const bought=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).checkedAmounts.oats.buy);
    assert.ok(bought<5000);
-   await page.locator('.local-price-editor summary').click();
-   await page.locator('#local-price-id').selectOption('oats');
-   await page.locator('#local-price-pack').fill('5000');
-   await page.locator('[data-act="price-save"]').click();
+   await page.evaluate(()=>{const state=JSON.parse(localStorage.getItem('ladno-v1'));state.localPriceBook.rows.oats.pack=5000;localStorage.setItem('ladno-v1',JSON.stringify(state));});
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
    assert.equal(await checkbox.isChecked(),false);
    await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
    assert.equal(await checkbox.isChecked(),false);
    await width();
-   await page.locator('nav [data-val="settings"]').click();await heading('настройки');
+   await page.locator('nav [data-val="settings"]').click();await heading('Настройки');
    await page.locator('[data-act="budget-edit"]').click();await heading('бюджет на продукты');
    await page.locator('#budget-amount').fill('20001');await page.locator('[data-act="budget-save"]').click();
    assert.equal(await page.locator('#budget-amount').getAttribute('aria-invalid'),'true');
    assert.equal(await page.locator('#budget-error').isVisible(),true);
    await page.locator('#budget-amount').fill('3200');assert.equal(await page.locator('#budget-amount').getAttribute('aria-invalid'),null);
-   await page.locator('[data-act="budget-save"]').click();await heading('настройки');
+   await page.locator('[data-act="budget-save"]').click();await heading('Настройки');
    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).budget),3200);
    await page.locator('nav [data-val="plan"]').click();await heading('Меню на неделю');await width();
    await page.locator('summary').filter({hasText:'разнообразие меню'}).click();
@@ -154,7 +149,8 @@ try{
    // The app must keep the previous menu and cart when every AI endpoint is offline.
    await page.getByRole('button',{name:'Заново: составить меню'}).click();
    await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-   await page.getByRole('button',{name:'К бюджету'}).click();
+   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
    const regenDialog=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');await d.accept()});
    await page.getByRole('button',{name:'Составить меню',exact:true}).click();
    await regenDialog;
@@ -166,7 +162,7 @@ try{
    assert.equal(await checkbox.isChecked(),true);
    assert.equal(await oatsRow.locator('.quantity').innerText(),'5 кг');
 
-   await page.locator('nav [data-val="settings"]').click();await heading('настройки');
+   await page.locator('nav [data-val="settings"]').click();await heading('Настройки');
    const oldState=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
    const upload=page.locator('#backup-import');
    const uploadBackup=profile=>upload.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schema:1,profile}))});
