@@ -78,7 +78,7 @@ function refreshPurchaseChecks(){
  if(bar){bar.max=Math.max(1,boxes.length);bar.value=done}
  if(percent)percent.textContent=(boxes.length?Math.round(done/boxes.length*100):0)+'%';
 }
-function shoppingCopyLabel(){return showOnlyUnbought?'Скопировать оставшиеся продукты':'Скопировать список'}
+function shoppingCopyLabel(){return showOnlyUnbought?'Копировать оставшиеся продукты':'Копировать список'}
 async function copyShopping(b){
  const remaining=showOnlyUnbought,checked=new Set(s.checked);
  const rows=basket().filter(x=>!remaining||!checked.has(x.k));
@@ -90,7 +90,7 @@ async function copyShopping(b){
  b.dataset.copyState=state;
  try{
   await navigator.clipboard.writeText(txt);
-  if(b.dataset.copyState===state){b.textContent='Скопировано';b.setAttribute('aria-label','Список скопирован')}
+  if(b.dataset.copyState===state){b.textContent='Скопировано';b.setAttribute('aria-label','Скопировано')}
  }catch{if(b.dataset.copyState===state)prompt('Скопируйте список:',txt)}
 }
 function swap(i){const old=s.plan[i];if(!old)return;const wanted=new Set(wishKeys().filter(k=>wishUsed().has(k)));const  candidates=recipes.map((r,id)=>({...r,id})).filter(r=>r.id>=builtinCount&&r.type===old.meal&&r.id!==old.id&&allowed(r)).map(r=>{const p=s.plan.map((x,j)=>i===j?{...x,id:r.id}:x);return{p,c:total(p),repeats:p.filter(x=>x.id===r.id).length}}).filter(x=>!auditPlan(x.p)).sort((a,b)=>(a.c>s.budget)-(b.c>s.budget)||[...wanted].filter(k=>!wishUsed(a.p).has(k)).length-[...wanted].filter(k=>!wishUsed(b.p).has(k)).length||a.repeats-b.repeats||a.c-b.c);if(!candidates.length){alert('Других подходящих блюд нет. Измените ограничения.');return}if(candidates[0].c>s.budget){alert('Эта замена превышает бюджет.');return}syncPurchaseChecks();s.plan=candidates[0].p;syncPurchaseChecks();render();window.scrollTo(0,0);setFocus(app.querySelector('h1'))}

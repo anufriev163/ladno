@@ -292,12 +292,18 @@ try{
    assert.equal(providerCalls,7);
   }
   for(const day of await page.locator('.week-day:not(:disabled)').all()){
+   const short=await day.textContent();
+   assert.ok((await day.getAttribute('aria-label')).startsWith(short+' · '));
    await day.click();assert.equal(await page.locator('.meal-open').count(),3);
   }
   const assertFit=async label=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),label+' fits a '+viewport.width+' px viewport');
   await assertFit('Weekly menu');
   const selectedDay=await page.locator('.week-day[aria-pressed="true"]').innerText();
-  await page.locator('.meal-open').first().click();
+  const mealButton=page.locator('.meal-open').first();
+  const visibleMeal=(await mealButton.locator('b').textContent()).trim();
+  const namedMeal=page.getByRole('button',{name:visibleMeal}).and(mealButton);
+  assert.match(await namedMeal.ariaSnapshot(),/мин/u);
+  await namedMeal.click();
   await page.getByRole('heading',{name:'Ингредиенты',exact:true}).waitFor();
   await page.getByRole('heading',{name:'Приготовление',exact:true}).waitFor();
   assert.ok(await page.locator('.recipe-method li').count()>0);
@@ -310,6 +316,8 @@ try{
   await page.getByText('Нет интернета.',{exact:false}).waitFor();
   await page.getByRole('button',{name:'К списку покупок',exact:true}).click();
   await assertFit('Shopping list');
+  assert.equal(await page.getByRole('button',{name:/^Бюджет\s+.+₽$/u}).count(),1);
+  assert.equal(await page.getByRole('button',{name:'Копировать список',exact:true}).count(),1);
   const checkbox=page.locator('input[data-check="oats"]');
   const remaining=page.getByRole('button',{name:'Осталось купить',exact:true});
   const all=page.getByRole('button',{name:'Все продукты',exact:true});
@@ -323,13 +331,14 @@ try{
   await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedGroceries=text}}})});
   const firstProduct=await checkbox.locator('xpath=..').locator('.itemname').textContent();
   const remainingProducts=await page.locator('.grocery:not([hidden]) .itemname').allTextContents();
-  await page.getByRole('button',{name:'Скопировать оставшиеся продукты',exact:true}).click();
+  await page.getByRole('button',{name:'Копировать оставшиеся продукты',exact:true}).click();
+  await page.getByRole('button',{name:'Скопировано',exact:true}).waitFor();
   const remainder=await page.evaluate(()=>window.copiedGroceries);
   assert.match(remainder,/^Осталось купить · /);
   assert.ok(!remainder.split('\n').some(line=>line.startsWith('□ '+firstProduct+' — ')));
   assert.deepEqual(remainder.split('\n').slice(1,-1).map(line=>line.split(' — ')[0].slice(2)).sort(),remainingProducts.sort());
   await all.click();
-  await page.getByRole('button',{name:'Скопировать список',exact:true}).click();
+  await page.getByRole('button',{name:'Копировать список',exact:true}).click();
   assert.ok((await page.evaluate(()=>window.copiedGroceries)).includes('✓ '+firstProduct+' — '));
   assert.equal(await checkbox.isVisible(),true);assert.equal(await checkbox.isChecked(),true);
   assert.equal(trace.length,offlineTraceLength);
@@ -348,7 +357,7 @@ try{
    await page.locator('.grocery:not([hidden]) input[data-check]').first().check();
   }
   await page.getByText('Всё куплено.',{exact:false}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Скопировать оставшиеся продукты',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'Копировать оставшиеся продукты',exact:true}).isDisabled(),true);
   await all.click();assert.equal(await checkbox.isVisible(),true);
   await page.getByRole('button',{name:'Настройки',exact:true}).click();
   if(isolated)await checkBetaFeedback(page);

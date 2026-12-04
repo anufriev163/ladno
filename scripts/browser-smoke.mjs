@@ -52,11 +52,11 @@ try{
    assert.equal(await page.locator('.week-day:not(:disabled)').count(),7);
    await heading('Понедельник');
    assert.match(await page.locator('.daily-nutrition-heading').innerText(),/1[\s\u00a0]900 ккал/);
-   await page.getByRole('button',{name:'Вторник',exact:true}).click();await heading('Вторник');
+   await page.getByRole('button',{name:'Вт · Вторник',exact:true}).click();await heading('Вторник');
    assert.equal(await page.locator('.meal-open').count(),3);
-   assert.equal(await page.getByRole('button',{name:'Вторник',exact:true}).getAttribute('aria-pressed'),'true');
+   assert.equal(await page.getByRole('button',{name:'Вт · Вторник',exact:true}).getAttribute('aria-pressed'),'true');
    await page.reload({waitUntil:'domcontentloaded'});await heading('Вторник');
-   await page.getByRole('button',{name:'Понедельник',exact:true}).click();await heading('Понедельник');
+   await page.getByRole('button',{name:'Пн · Понедельник',exact:true}).click();await heading('Понедельник');
    const disclosure=page.locator('.plan-insights summary').first();
    assert.equal(await disclosure.evaluate(el=>getComputedStyle(el).listStyleType),'none');
    await disclosure.focus();await disclosure.press('Enter');
@@ -115,8 +115,8 @@ try{
    assert.ok(linePrices.every(price=>/₽/.test(price)));
    const totalCents=cents(await page.locator('.shopping-total .amount').innerText());
    assert.equal(totalCents,linePrices.reduce((sum,price)=>sum+cents(price),0));
-   await page.getByRole('button',{name:'Скопировать список'}).click();
-   await page.getByRole('button',{name:'Список скопирован'}).waitFor();
+   await page.getByRole('button',{name:'Копировать список'}).click();
+   await page.getByRole('button',{name:'Скопировано',exact:true}).waitFor();
    const copied=await page.evaluate(()=>window.copiedShoppingList);
    assert.match(copied,/— 1,001 кг/);
    assert.equal(cents(copied.split('\n').at(-1)),totalCents);
@@ -152,7 +152,7 @@ try{
    await checkbox.check();
    await page.locator('nav [data-val="plan"]').click();await heading('Меню на неделю');
    // The app must keep the previous menu and cart when every AI endpoint is offline.
-   await page.getByRole('button',{name:'Составить заново'}).click();
+   await page.getByRole('button',{name:'Заново: составить меню'}).click();
    await page.getByRole('button',{name:'Продолжить',exact:true}).click();
    await page.getByRole('button',{name:'К бюджету'}).click();
    const regenDialog=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');await d.accept()});
