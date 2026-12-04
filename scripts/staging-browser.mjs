@@ -205,6 +205,14 @@ try{
  await page.locator('[data-key="healthRestriction"][data-val="Нет"]').click();
  await next();
  const milk=page.locator('[data-key="allergies"][data-val="Молоко"]');
+ // An accidental or autofilled draft must never become a saved allergy on Continue.
+ const draftAllergy=page.locator('#custom-allergy');
+ await draftAllergy.fill('случайная подстановка');
+ await next();
+ await page.locator('#allergy-draft-error').getByText(/Нажмите «Добавить»/).waitFor();
+ assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).customAllergies),[]);
+ await draftAllergy.fill('');
+
  await milk.click();
  await page.reload({waitUntil:'domcontentloaded'});
  await milk.waitFor();
@@ -259,6 +267,20 @@ try{
  if(desktop){
   const box=await page.locator('main.quiz-content').boundingBox();
   assert.ok(Math.abs((box.x+box.width/2)-viewport.width/2)<=2,JSON.stringify(box));
+ }
+ if(desktop){
+  // Legacy state can contain a draft implicitly saved by older builds.
+  await page.evaluate(()=>{s.customAllergies=['Пробная запись'];save()});
+  await next();
+  await page.getByRole('alert').getByText(/«Пробная запись»/).waitFor();
+  assert.equal(starts,0);assert.equal(providerCalls,0);
+  await page.getByRole('button',{name:'Проверить аллергены',exact:true}).click();
+  assert.equal(await milk.getAttribute('aria-pressed'),'true');
+  await page.getByRole('button',{name:'Удалить Пробная запись',exact:true}).click();
+  await page.getByRole('button',{name:'Вернуться к бюджету',exact:true}).click();
+  assert.equal(await amount.inputValue(),'10000');
+  const savedAgain=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+  assert.deepEqual(savedAgain.customAllergies,[]);assert.deepEqual(savedAgain.allergies,['Молоко']);
  }
  await page.locator('[data-act="next"]').click();
  if(paused){
