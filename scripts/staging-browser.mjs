@@ -75,12 +75,15 @@ const mf=new Miniflare(convertV4MiniflareOptions({
 }));
 
 async function checkSettings(page){
- await page.getByRole('heading',{name:'Анкета и сохранённое меню',exact:true}).waitFor();
+ await page.getByRole('heading',{name:'Настройки',exact:true}).waitFor();
+ assert.equal(await page.getByRole('heading',{name:'Анкета и сохранённое меню',exact:true}).count(),0);
  assert.equal(await page.getByText('Свои цены магазина',{exact:false}).count(),0);
  assert.equal(await page.getByRole('region',{name:'Обратная связь о бете'}).count(),0);
- const disclosure=page.getByText('Что получает ИИ',{exact:true});
+ const disclosure=page.getByText('Конфиденциальность',{exact:true});
+ const copy=page.getByRole('button',{name:'Скачать копию анкеты',exact:true});
+ assert.equal(await copy.isVisible(),false);
  await disclosure.click();
- await page.getByText(/Возраст, рост и вес остаются в браузере/).waitFor();
+ await copy.waitFor();
 }
 
 const appUrl=origin+(isolated?'/':'/ladno/');
@@ -220,6 +223,18 @@ try{
  await scheduleHeading.waitFor();
  await page.getByText('Эта неделя',{exact:true}).waitFor();
  assert.equal(starts,0);
+ if(desktop){
+  await page.getByRole('button',{name:'Назад',exact:true}).click();
+  await page.getByRole('button',{name:'Покупки',exact:true}).click();
+  await page.getByRole('heading',{name:'Список покупок пока пуст',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Составить меню',exact:true}).click();
+  await scheduleHeading.waitFor();
+  const gap=await page.evaluate(()=>{
+   const meals=[...document.querySelectorAll('main.schedule-step [data-key="meals"]')];
+   return document.querySelector('.footer .primary').getBoundingClientRect().top-meals.at(-1).getBoundingClientRect().bottom;
+  });
+  assert.ok(gap>=24,gap);
+ }
  await next();
  assert.equal(await page.getByRole('searchbox').count(),0);
  await page.getByRole('heading',{name:'Что хочется на этой неделе?'}).waitFor();
@@ -239,6 +254,12 @@ try{
  await amount.fill('101');
  await page.locator('[data-act="next"]').click();
  assert.equal(await amount.getAttribute('aria-invalid'),'true');
+ if(desktop){
+  await amount.fill('0');
+  await page.getByRole('button',{name:'Составить меню',exact:true}).click();
+  await page.getByRole('alert').getByText(/С бюджетом 0 ₽/).waitFor();
+  await page.getByText('4 человека, 7 дней',{exact:true}).waitFor();
+ }
  await amount.fill(desktop?'10000':'4500');
  assert.equal(await slider.inputValue(),desktop?'10000':'4500');
  if(desktop){

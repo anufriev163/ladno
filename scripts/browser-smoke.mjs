@@ -164,6 +164,7 @@ try{
 
    await page.locator('nav [data-val="settings"]').click();await heading('Настройки');
    const oldState=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+   await page.getByText('Конфиденциальность',{exact:true}).click();
    const upload=page.locator('#backup-import');
    const uploadBackup=profile=>upload.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schema:1,profile}))});
    const invalidDialog=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'alert');assert.match(d.message(),/allergies/);await d.accept()});

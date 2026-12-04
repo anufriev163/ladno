@@ -802,6 +802,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
  #app:has(>.quiz-content:not(.welcome-main))>header{min-height:54px;padding-bottom:8px}
  #app:has(>.quiz-content:not(.welcome-main))>.progress{background:#e3e8dc}
  #app>.quiz-content:not(.welcome-main){padding-top:25px;padding-bottom:12px}
+ #app>.quiz-content.schedule-step{padding-bottom:28px}
  #app>.quiz-content:not(.welcome-main) .quiz-phase,
  #app>.quiz-content:not(.welcome-main) .question-heading{text-align:left}
  #app>.quiz-content:not(.welcome-main) .quiz-phase{margin-bottom:5px}

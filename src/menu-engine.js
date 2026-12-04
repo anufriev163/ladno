@@ -169,7 +169,7 @@ function diversityPenalty(plan){
  return Object.values(names).reduce((a,n)=>a+Math.max(0,n-1)**2*140,0)+Object.entries(keys).reduce((a,[k,n])=>a+(k==='oil'||k==='onion'?0:Math.max(0,n-Math.ceil(s.days.length*.7))**2*12),0)
 }
 
-function generate(){if(familyIssue())return familyIssue();if(!portions()||!slots()||!s.storeChoices.length)return 'Заполните количество людей, дни, приёмы пищи и магазины.';const pool=recipes.slice(0,builtinCount).map((r,id)=>({...r,id})).filter(allowed);for(const m of s.meals)if(!pool.some(r=>r.type===m)){return 'Нет подходящих рецептов для «'+m+'». Измените ограничения или набор приёмов пищи.'}let best=null,bestScore=Infinity,lowest=Infinity;
+function generate(){if(familyIssue())return familyIssue();if(!portions()||!slots()||!s.storeChoices.length)return 'Заполните количество людей, дни, приёмы пищи и магазины.';if(s.budget===0)return 'С бюджетом 0 ₽ не получится собрать список покупок. Укажите сумму на продукты.';const pool=recipes.slice(0,builtinCount).map((r,id)=>({...r,id})).filter(allowed);for(const m of s.meals)if(!pool.some(r=>r.type===m)){return 'Нет подходящих рецептов для «'+m+'». Измените ограничения или набор приёмов пищи.'}let best=null,bestScore=Infinity,lowest=Infinity;
 const ordered=[...s.days].sort((a,b)=>a-b).flatMap(day=>s.meals.map(meal=>({day,meal})));
 const caps=quantityLimits(),serv=portions(),wanted=wishKeys();
 const itemCost=(k,n)=>{if(!n)return 0;return (centsForPurchase(n*serv,priceRow(k))??0)/100};
@@ -195,6 +195,6 @@ for(let attempt=0;attempt<85;attempt++){
  if(failed||auditPlan(plan))continue;const price=total(plan);lowest=Math.min(lowest,price);if(price>s.budget)continue;const reserve=wanted.filter(k=>Object.hasOwn(wishPortion,k)&&wishSafe(k)&&!totals[k]).reduce((sum,k)=>sum+itemCost(k,wishPortion[k]),0);const score=diversityPenalty(plan)+price*.06+planNutritionPenalty(plan)*2+(price+reserve>s.budget?1200:0)+wanted.filter(k=>!totals[k]&&!Object.hasOwn(wishFood,k)).length*140;
  if(score<bestScore){bestScore=score;best=plan}
 }
-if(!best)return Number.isFinite(lowest)?'Не удалось уложиться в '+money(s.budget)+'. Самый доступный найденный вариант — '+money(lowest)+'. Измените бюджет или состав покупок.':'Не удалось подобрать меню с этими ограничениями. Измените набор блюд или продуктов.';
+if(!best)return Number.isFinite(lowest)?'Не удалось уложиться в '+money(s.budget)+'. Самый доступный найденный вариант — '+money(lowest)+'. Увеличьте бюджет или выберите меньше дней или приёмов пищи.':'Из готовых рецептов не получилось собрать полную неделю с этими параметрами. Попробуйте выбрать меньше дней или приёмов пищи.';
 recipes.splice(builtinCount);s.plan=applyWishes(best);delete s.weeklyBackup;s.aiRecipes=recipes.slice(builtinCount);s.editingQuiz=false;s.source='local';s.aiNote='';s.checked=[];s.checkedAmounts={};s.view=generationTab||'shopping';s.error='';save();if(!aiBusy)render();return null}
 

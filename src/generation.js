@@ -424,10 +424,10 @@ function updateGenerationProgress(done,total,message){
  const preview=document.querySelector('#generation-preview');
  if(preview){const markup=serverPreviewMarkup();if(preview.innerHTML!==markup&&preview.dataset.days!==String(done)){preview.innerHTML=markup;preview.dataset.days=String(done)}}
 }
-async function generateAI({retryRequested=false,checkOnly=false}={}){
+async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=false}={}){
  if(aiBusy)return;
  const fromQuiz=s.view==='quiz',tab=fromQuiz?'shopping':s.view==='plan'?'plan':'shopping';
- if(familyIssue()){generationError=familyIssue();s.view=tab;render();return}if(!portions()||!slots()||!s.storeChoices.length){generationError='заполните количество людей, дни, приёмы пищи и магазины';s.view=tab;render();return}
+ if(familyIssue()){generationError=familyIssue();if(returnToWeek&&onStaging&&!serverJob){s.weeklySetup=true;s.step=LAST_STEP;s.view='quiz'}else s.view=tab;render();return}if(!portions()||!slots()||!s.storeChoices.length){generationError='заполните количество людей, дни, приёмы пищи и магазины';s.view=tab;render();return}
  generationTab=tab;generationError='';s.error='';
  aiBusy=true;aiError='';const token=++generationToken,startedAt=Date.now(),controller=new AbortController();generationController=controller;s.view=tab;generationStartedAt=Date.now();generationProgress='';generationDays=null;save();render();generationStatusTimer=setTimeout(()=>{if(token===generationToken&&aiBusy){const el=document.querySelector('#generation-status');if(el)el.textContent='Ещё ждём ответа. Пока оставьте вкладку открытой.'}},10000);
  try{
@@ -438,6 +438,15 @@ async function generateAI({retryRequested=false,checkOnly=false}={}){
  // Once the invite-gated app is loaded, bundled recipes remain usable if
  // the staging status endpoint is down. Never replace a saved server job.
  const stageOffline=onStaging&&capability.mode==='local';
+ // A confirmed missing old job must not prevent a new local menu. Other
+ // status failures do not prove the saved job is gone.
+ if(stagePaused&&capability.durableJobs&&serverJob&&!checkOnly&&!retryRequested&&!serverJobCancelPending){
+  const previous=serverJob;
+  try{await durableRequest(previous,'status',null,capability,controller.signal)}catch(e){
+   if(e.code==='JOB_NOT_FOUND'&&serverJob===previous&&token===generationToken)clearServerJob();
+  }
+  if(token!==generationToken)return;
+ }
  if((stagePaused||stageOffline)&&!checkOnly&&!retryRequested&&!serverJob){
   generationTab='plan';
   const issue=generate();
@@ -464,5 +473,5 @@ async function generateAI({retryRequested=false,checkOnly=false}={}){
  }catch(e){
  if(token!==generationToken)return;generationError=e.message||'не удалось составить меню с ИИ. попробуйте ещё раз.';
  }
- finally{if(token===generationToken){clearTimeout(generationStatusTimer);generationController=null;s.lastGenerationSeconds=Math.round((Date.now()-startedAt)/100)/10;aiBusy=false;s.view=generationTab||tab;s.editingQuiz=false;generationTab='';render();window.scrollTo(0,0)}}
+ finally{if(token===generationToken){clearTimeout(generationStatusTimer);generationController=null;s.lastGenerationSeconds=Math.round((Date.now()-startedAt)/100)/10;aiBusy=false;if(returnToWeek&&onStaging&&generationError&&!serverJob&&generationError!==STAGING_LOGIN_MESSAGE){s.weeklySetup=true;s.step=LAST_STEP;s.view='quiz'}else s.view=generationTab||tab;s.editingQuiz=false;generationTab='';render();window.scrollTo(0,0)}}
 }
