@@ -126,7 +126,7 @@ function extrasAction(a,v){
  if(a==='extras-edit'){if(s.extras.some(x=>x.id===v))openExtraSheet(v);return}
  if(a==='extras-cancel'){closeExtraSheet();return}
  if(a==='extras-toggle'){const x=s.extras.find(e=>e.id===v);if(x){x.enabled=x.enabled===false;if(x.enabled){const k=wishKey(x.name);s.excludedFoods=s.excludedFoods.filter(y=>y!==k)}}s.checked=s.checked.filter(k=>k!==v);render();return}
- if(a==='extras-delete'){if(!confirm('удалить пожелание?'))return;const old=s.extras.find(e=>e.id===v),key=old&&wishKey(old.name);if(old&&customId(key)){s.customLikes=s.customLikes.filter(n=>norm(n)!==norm(old.name));s.likes=s.likes.filter(k=>k!==key);s.pantry=s.pantry.filter(k=>k!==key)}s.extras=s.extras.filter(e=>e.id!==v);if(s.priceItems)delete s.priceItems[v];s.checked=s.checked.filter(k=>k!==v);s.pantry=s.pantry.filter(k=>k!==v);s.dislikes=s.dislikes.filter(k=>k!==v);syncExtras();closeExtraSheet();return}
+ if(a==='extras-delete'){if(!confirm('удалить пожелание?'))return;const old=s.extras.find(e=>e.id===v),key=old&&wishKey(old.name);if(old&&customId(key)){s.customLikes=s.customLikes.filter(n=>norm(n)!==norm(old.name));s.likes=s.likes.filter(k=>k!==key)}s.extras=s.extras.filter(e=>e.id!==v);if(s.priceItems)delete s.priceItems[v];s.checked=s.checked.filter(k=>k!==v);s.dislikes=s.dislikes.filter(k=>k!==v);syncExtras();closeExtraSheet();return}
  if(a==='extras-save'){
   const name=document.querySelector('#extra-name').value.trim();
   if(!name||name.length>100||!norm(name)){inlineError('extra-inline-error','Укажите название продукта.');return}

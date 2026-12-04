@@ -24,9 +24,9 @@ test('staging assets are separate, closed by default, and use only their own ori
  assert.match(config,/^workers_dev = false$/m);assert.match(config,/^preview_urls = false$/m);
  assert.match(config,/^STAGING_AI_ENABLED = "false"$/m);assert.doesNotMatch(config,/^\s*(script_name|routes?)\s*=/m);
  const html=file('.staging-build/index.html');
- assert.match(html,/href="\.\/demo"/);assert.doesNotMatch(production,/href="\.\/demo"/);
+ assert.doesNotMatch(html,/href="\.\/demo"/);assert.doesNotMatch(production,/href="\.\/demo"/);
  assert.equal(file('.staging-build/demo.html'),file('src/staging-demo.html'));
- assert.match(html,/тестовая версия/);
+ assert.doesNotMatch(html,/Налегке · тестовая версия/);
  for(const endpoint of [prodWorker,'ladno-production.up.railway.app','raw.githubusercontent.com/anufriev163/ladno/main/'])assert.ok(!html.includes(endpoint));assert.match(file('.staging-build/_headers'),/X-Robots-Tag: noindex/);
  assert.equal(file('.staging-build/catalog-prices.json'),file('catalog-prices.json'));
  assert.ok(!readdirSync(new URL('.staging-build/',root)).includes('api-check.html'));

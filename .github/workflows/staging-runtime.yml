@@ -32,6 +32,7 @@ jobs:
           done
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated --paused
+      - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated --paused --desktop
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated --pilot
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated --recover
       - if: matrix.browser == 'chromium'

@@ -22,6 +22,8 @@ assert.ok(engine,'Expected chromium or webkit');
 
 const isolated=process.argv.includes('--isolated');
 const paused=process.argv.includes('--paused');
+const desktop=process.argv.includes('--desktop');
+assert.ok(!desktop||isolated&&paused,'Desktop scenario expects a paused isolated build');
 const pilot=process.argv.includes('--pilot');
 const recover=process.argv.includes('--recover');
 const tabletPresets=new Map([
@@ -61,30 +63,22 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   }
   if(request.url!=='https://anymodel.org/v1/chat/completions'||request.method!=='POST'){unexpectedCalls++;return new Response('Blocked external request',{status:503})}
   const body=await request.json();assert.equal(body.model,'ds/deepseek-v4.1-flash');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
-  const day=JSON.parse(body.messages[1].content).profile.days[0];
+  const sent=JSON.parse(body.messages[1].content).profile;
+  if(isolated)assert.deepEqual(sent.mealPreferences,{want:['Сладкое'],avoid:['Жареное']});
+  const day=sent.days[0];
   attempts.push(day);providerCalls++;await delay(1200);
   if(failSixth&&day===5)return Response.json({}, {status:503});
   return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
  }
 }));
 
-async function checkBetaFeedback(page){
- const feedback=page.getByRole('region',{name:'Обратная связь о бете'});
- await feedback.waitFor();
- const oldLength=trace.length;
- await page.evaluate(()=>{window.copied=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copied.push(text)}}})});
- await feedback.getByRole('button',{name:'Скопировать вопросы'}).click();
- await feedback.getByText('Вопросы скопированы.').waitFor();
- const copied=await page.evaluate(()=>window.copied);
- assert.equal(copied.length,1);assert.match(copied[0],/без подсказок/);
- assert.doesNotMatch(copied[0],/Молоко|4500|Без мяса|тестовая крупа/i);
- await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('clipboard denied')}});
- await feedback.getByRole('button',{name:'Скопировать вопросы'}).click();
- await feedback.getByText('Вопросы открыты. Выделите текст и скопируйте вручную.').waitFor();
- const field=feedback.getByRole('textbox',{name:'Шаблон отзыва'});
- assert.equal(await field.inputValue(),copied[0]);
- assert.equal(await field.evaluate(el=>el===document.activeElement),false);assert.equal(await field.getAttribute('readonly'),'');
- assert.equal(trace.length,oldLength);
+async function checkSettings(page){
+ await page.getByRole('heading',{name:'Анкета и сохранённое меню',exact:true}).waitFor();
+ assert.equal(await page.getByText('Свои цены магазина',{exact:false}).count(),0);
+ assert.equal(await page.getByRole('region',{name:'Обратная связь о бете'}).count(),0);
+ const disclosure=page.getByText('Что получает ИИ',{exact:true});
+ await disclosure.click();
+ await page.getByText(/Возраст, рост и вес остаются в браузере/).waitFor();
 }
 
 const appUrl=origin+(isolated?'/':'/ladno/');
@@ -96,8 +90,8 @@ try{
  browser=await engine.launch({headless:true,...(engineName==='chromium'&&process.env.STAGING_CHROMIUM_PATH?{executablePath:process.env.STAGING_CHROMIUM_PATH}:{})});
  // Set the phone or tablet size before navigation; resizing a live mobile context can
  // desynchronize Chromium's visual viewport and pointer coordinates.
- const viewport=tabletViewport??(isolated?{width:390,height:844}:{width:320,height:680});
- const context=await browser.newContext({viewport,isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
+ const viewport=desktop?{width:1440,height:900}:tabletViewport??(isolated?{width:390,height:844}:{width:320,height:680});
+ const context=await browser.newContext({viewport,isMobile:!desktop,hasTouch:!desktop,locale:'ru-RU',serviceWorkers:'block'});
  // No route.continue(): browser and Worker are isolated from real services.
  await context.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url()),method=request.method();
@@ -171,7 +165,8 @@ try{
     return {profileComplete,plan,checked,step};
    });
    const untouched=await mainState();
-   await page.getByRole('link',{name:'Пример меню'}).click();
+   assert.equal(await page.getByRole('link',{name:'Пример меню',exact:true}).count(),0);
+   await page.goto(origin+'/demo');
    await page.getByRole('heading',{name:'Пример меню на неделю'}).waitFor();
    const dayButtons=await page.getByRole('navigation',{name:'Дни недели'}).getByRole('button').all();
    assert.equal(dayButtons.length,7);
@@ -199,6 +194,7 @@ try{
  await page.getByRole('button',{name:'Собрать меню',exact:true}).click();
  await page.getByRole('heading',{name:'На сколько человек готовим?'}).waitFor();
  await page.getByText('Профиль · один раз',{exact:true}).waitFor();
+ if(desktop)for(let i=0;i<3;i++)await page.getByRole('button',{name:'Увеличить количество взрослых'}).click();
  await next();
  await page.locator('[data-key="healthRestriction"][data-val="Нет"]').click();
  await next();
@@ -222,26 +218,53 @@ try{
  await page.getByText('Эта неделя',{exact:true}).waitFor();
  assert.equal(starts,0);
  await next();
- if(isolated){
-  await page.getByRole('searchbox',{name:'Найти продукт'}).fill('тестовая крупа');
-  await page.getByRole('button',{name:'Поискать в Open Food Facts'}).click();
-  await page.getByRole('button',{name:'Тестовая крупа',exact:true}).waitFor();
-  assert.equal(catalogCalls,1);
+ assert.equal(await page.getByRole('searchbox').count(),0);
+ await page.getByRole('heading',{name:'Что хочется на этой неделе?'}).waitFor();
+ const sweet=page.getByRole('button',{name:'Сладкое',exact:true});
+ await sweet.click();
+ assert.equal(await sweet.getAttribute('aria-pressed'),'true');
+ await next();
+ await page.getByRole('heading',{name:'Что не хочется на этой неделе?'}).waitFor();
+ assert.equal(await page.getByRole('searchbox').count(),0);
+ await page.getByRole('button',{name:'Жареное',exact:true}).click();
+ await next();
+ assert.equal(await page.getByText(/как используются данные/i).count(),0);
+ await page.getByText(desktop?'4 человека, 7 дней':'1 человек, 7 дней',{exact:true}).waitFor();
+ const amount=page.locator('#budget-amount'), slider=page.locator('#budgetnum');
+ assert.equal(await amount.getAttribute('step'),'100');
+ assert.equal(await slider.getAttribute('step'),'100');
+ await amount.fill('101');
+ await page.locator('[data-act="next"]').click();
+ assert.equal(await amount.getAttribute('aria-invalid'),'true');
+ await amount.fill(desktop?'10000':'4500');
+ assert.equal(await slider.inputValue(),desktop?'10000':'4500');
+ if(desktop){
+  const box=await page.locator('main.quiz-content').boundingBox();
+  assert.ok(Math.abs((box.x+box.width/2)-viewport.width/2)<=2,JSON.stringify(box));
  }
- await page.locator('[data-act="skip-week-preferences"]').click();
- await page.locator('#budget-amount').fill('4500');
  await page.locator('[data-act="next"]').click();
  if(paused){
-  await page.getByRole('heading',{name:'подбор пока недоступен'}).waitFor();
-  await page.getByText('Анкета осталась на этом устройстве.',{exact:false}).waitFor();
+  await page.getByRole('heading',{name:'Меню на неделю',exact:true}).waitFor();
+  await page.getByText('Составлено из готовых рецептов, без ИИ.',{exact:true}).waitFor();
+  const local=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+  assert.equal(local.budget,desktop?10000:4500);assert.equal(local.adults,desktop?4:1);assert.equal(local.source,'local');
+  assert.equal(local.plan.length,21);assert.deepEqual(local.tasteWant,['Сладкое']);assert.deepEqual(local.tasteAvoid,['Жареное']);
+  assert.equal('pantry' in local,false);
+  await page.getByRole('button',{name:'К списку покупок',exact:true}).click();
+  assert.ok(await page.locator('[data-check]').count()>0);
+  const localCheck=page.locator('[data-check]').first();
+  await localCheck.check();
+  await page.reload({waitUntil:'domcontentloaded'});
+  assert.equal(await localCheck.isChecked(),true);
+  assert.equal(await page.getByText('Свои цены магазина',{exact:false}).count(),0);
+  await page.getByRole('button',{name:'Настройки',exact:true}).click();
+  await checkSettings(page);
   assert.equal(starts,0);assert.equal(providerCalls,0);assert.equal(verificationCalls,0);
   assert.equal(trace.filter(x=>x.method==='POST'&&x.path.startsWith('/api/')).length,0);
-  await page.getByRole('button',{name:'Открыть настройки'}).click();
-  await checkBetaFeedback(page);
   await page.reload({waitUntil:'domcontentloaded'});
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).profileComplete),true);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
-  console.log(JSON.stringify({browser:engineName,paused,profilePreserved:true,feedbackLocal:true,providerCalls},null,2));
+  console.log(JSON.stringify({browser:engineName,viewport,paused,profilePreserved:true,localMenu:true,purchasePersisted:true,providerCalls},null,2));
  }else{
   await page.locator('#generation-status').waitFor();
   await page.waitForFunction(()=>{try{return JSON.parse(localStorage.getItem('ladno-server-job-v1'))?.confirmed===true}catch{return false}},null,{timeout:30000});
@@ -390,14 +413,13 @@ try{
   assert.equal(await page.getByRole('button',{name:'Копировать оставшиеся продукты',exact:true}).isDisabled(),true);
   await all.click();assert.equal(await checkbox.isVisible(),true);
   await page.getByRole('button',{name:'Настройки',exact:true}).click();
-  if(isolated)await checkBetaFeedback(page);
-  else assert.equal(await page.getByRole('region',{name:'Обратная связь о бете'}).count(),0);
+  await checkSettings(page);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
   console.log(JSON.stringify({browser:engineName+(tablet?' tablet viewport':' mobile viewport'),viewport,tablet,isolated,pilot,recover,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
  }
  if(isolated){
   // Both branches already opened Settings.
-  await page.getByRole('heading',{name:'настройки',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Настройки',exact:true}).waitFor();
   await page.getByRole('button',{name:'Выйти из беты'}).click();
   await page.getByRole('heading',{name:'Закрытая бета'}).waitFor();
   assert.ok(!(await context.cookies(origin)).some(c=>c.name==='__Host-ladno-beta'));

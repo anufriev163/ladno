@@ -31,7 +31,7 @@ if(staging){
  }
  const start='<div id="app">';
  if(template.split(start).length!==2)throw Error('Missing or duplicated app marker');
- template=template.replace('<head>','<head><meta name="robots" content="noindex,nofollow">').replace(start,'<p style="position:relative;z-index:1;margin:0;padding:6px 12px;text-align:center;background:#f1e8cb;color:#28241b;font-size:13px">Налегке · тестовая версия · <a href="./demo" style="color:#24482e;text-decoration:underline">Пример меню</a></p>'+start);
+ template=template.replace('<head>','<head><meta name="robots" content="noindex,nofollow">');
 }
 for(const token of ['<!-- @STYLES@ -->','<!-- @APP@ -->']){
  if(template.split(token).length!==2)throw Error('Missing or duplicated template marker: '+token);

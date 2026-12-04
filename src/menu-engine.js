@@ -1,6 +1,6 @@
 function extraAllergyConflict(x){const n=norm(x.name);const terms={'Молоко':/молок|творог|йогурт|сыр|сливк|кефир/,'Яйца':/яйц|яич/,'Глютен':/пшениц|хлеб|макарон|мук|печенье|печеньк|овсян/,'Рыба':/рыб|минтай|лосос|семг|треск/,'Орехи':/орех|миндал|фундук|кешью|фисташ/,'Арахис':/арахис/,'Соя':/соя|соев/,'Кунжут':/кунжут|тахин/,'Морепродукты':/кревет|мидии|кальмар|краб/};return s.allergies.some(a=>terms[a]?.test(n))}
 function allowed(r){if(!r||!r.ingredients||typeof r.ingredients!=='object')return false;const keys=Object.keys(r.ingredients);if(!keys.length||keys.some(k=>!Object.hasOwn(food,k)||k.startsWith('extra_')||productExcluded(k)||customId(k)&&!customAllowed(k)||Object.hasOwn(wishFood,k)&&!wishSafe(k)))return false;if(s.allergies.some(a=>['Орехи','Арахис','Соя','Кунжут','Морепродукты'].includes(a))&&keys.some(k=>['bread','pasta','flour','oats','oil','cheese','yogurt','curd','fish','beans','chickpea','peas','kefir','millet'].includes(k)))return false;if(keys.some(k=>nameBlocked(food[k]?.[0]||k))||nameBlocked(r.name)||nameBlocked(r.method||''))return false;if(keys.some(k=>s.dislikes.includes(k)||customAllergenKeys().includes(k)||s.allergies.some(a=>(allergens[a]||[]).includes(k))))return false;if(s.diet==='Веганское'&&keys.some(k=>['egg','chicken','fish','turkey','pork','milk','curd','yogurt','cheese','kefir'].includes(k)))return false;if(s.diet==='Вегетарианское'&&keys.some(k=>['chicken','fish','turkey','pork'].includes(k)))return false;if(s.diet==='Без мяса'&&keys.some(k=>['chicken','turkey','pork'].includes(k)))return false;if(s.diet==='Низкоуглеводное'&&keys.some(k=>['oats','rice','buck','pasta','potato','flour','bread','banana','apple','millet','chickpea'].includes(k)))return false;if(r.equipment){if(!r.equipment.every(k=>s.equipment.includes(k)))return false}else if(!s.equipment.includes('Плита')&&r.time>5)return false;return true}
-function basket(plan=s.plan,list=recipes){const servingCount=portions(),out=Object.create(null);for(const p of plan){const r=list[p.id];if(!r)continue;for(const [k,v] of Object.entries(r.ingredients))out[k]=(out[k]||0)+v*servingCount}return Object.entries(out).filter(([k])=>food[k]&&!s.pantry.includes(k)).map(([k,qty])=>{const [name,rate,cat,pack,unit='г']=food[k];const product=selectedProduct(k),row=priceRow(k),size=row.package;const packs=Math.ceil(qty/size),buy=packs*size,cents=centsForPurchase(qty,row),price=cents===null?null:cents/100;return{k,name,qty,buy,unit,cat,price,cents,packs,product}})}
+function basket(plan=s.plan,list=recipes){const servingCount=portions(),out=Object.create(null);for(const p of plan){const r=list[p.id];if(!r)continue;for(const [k,v] of Object.entries(r.ingredients))out[k]=(out[k]||0)+v*servingCount}return Object.entries(out).filter(([k])=>food[k]).map(([k,qty])=>{const [name,rate,cat,pack,unit='г']=food[k];const product=selectedProduct(k),row=priceRow(k),size=row.package;const packs=Math.ceil(qty/size),buy=packs*size,cents=centsForPurchase(qty,row),price=cents===null?null:cents/100;return{k,name,qty,buy,unit,cat,price,cents,packs,product}})}
 // Keep purchase checks tied to a quantity, not merely an ingredient ID.
 function reconcilePurchaseChecks(rows,checked,previous){
  const legacy=previous===undefined;
@@ -32,6 +32,21 @@ function basketSummary(rows){
  return {cost:cents/100,unpriced};
 }
 const total=(p=s.plan)=>basket(p).reduce((a,b)=>a+(b.cents??0),0)/100;
+
+function weekTasteScore(r){
+ const keys=Object.keys(r.ingredients), text=norm(r.name+' '+r.method);
+ const produce=['carrot','cabbage','tomato','cucumber','broccoli','beet','apple','berries','orange','strawberry','banana'];
+ const protein=['chicken','fish','pork','turkey','lentil','beans','egg','curd','chickpea','yogurt'];
+ const tastes={
+  'Солёное':!/каша|творог|йогурт|смузи/.test(norm(r.name))&&keys.some(k=>['chicken','fish','egg','beans','cheese','pork','turkey','lentil'].includes(k)),
+  'Сладкое':keys.some(k=>['apple','banana','orange','berries','strawberry','chocolate','cookie'].includes(k))&&!keys.some(k=>['chicken','fish','pork','turkey'].includes(k)),
+  'Острое':/остр|перец чили/.test(text),
+  'Жареное':/жар|сковород/.test(text),
+  'Запечённое':/запек|запеч|духовк/.test(text),
+  'Лёгкое и сбалансированное':keys.some(k=>produce.includes(k))&&keys.some(k=>protein.includes(k))&&!/жар|сковород/.test(text)
+ };
+ return (s.tasteWant.filter(k=>tastes[k]).length-s.tasteAvoid.filter(k=>tastes[k]).length)*30;
+}
 function preferenceScore(r){const keys=Object.keys(r.ingredients);let score=keys.filter(k=>s.likes.includes(k)||s.customLikes.some(n=>norm(food[k]?.[0])===norm(n))).length*45+keys.filter(k=>wishKeys().includes(k)).length*100;if(!s.children&&(['Набор мышечной массы','Спортивное питание','Восстановление после тренировок'].includes(s.goal)||s.diet==='Высокобелковое'))score+=keys.filter(k=>['egg','chicken','fish','curd','lentil','beans','yogurt'].includes(k)).length*12;if(s.diet==='Высокоуглеводное')score+=keys.filter(k=>['oats','rice','buck','potato','pasta','lentil','beans','apple','banana','bread'].includes(k)).length*12;if(['Без ограничений','Сбалансированное','Высокобелковое','Высокоуглеводное'].includes(s.diet)&&['Обед','Ужин'].includes(r.type)&&keys.some(k=>['chicken','fish'].includes(k)))score+=75;return score}
 // Broad plausibility guardrails: not dietary targets or medical limits.
 const dailyGuard={oats:130,rice:130,buck:130,pasta:150,potato:400,carrot:220,onion:110,tomato:320,cucumber:320,cabbage:330,apple:300,banana:260,berries:220,egg:4,chicken:350,fish:350,milk:650,curd:350,yogurt:450,cheese:100,oil:40,flour:120,lentil:150,beans:250,bread:220,mushroom:260,broccoli:330};
@@ -156,9 +171,9 @@ function diversityPenalty(plan){
 
 function generate(){if(familyIssue())return familyIssue();if(!portions()||!slots()||!s.storeChoices.length)return 'Заполните количество людей, дни, приёмы пищи и магазины.';const pool=recipes.slice(0,builtinCount).map((r,id)=>({...r,id})).filter(allowed);for(const m of s.meals)if(!pool.some(r=>r.type===m)){return 'Нет подходящих рецептов для «'+m+'». Измените ограничения или набор приёмов пищи.'}let best=null,bestScore=Infinity,lowest=Infinity;
 const ordered=[...s.days].sort((a,b)=>a-b).flatMap(day=>s.meals.map(meal=>({day,meal})));
-const caps=quantityLimits(),serv=portions(),wanted=wishKeys(),pantry=new Set(s.pantry);
-const itemCost=(k,n)=>{if(pantry.has(k)||!n)return 0;return (centsForPurchase(n*serv,priceRow(k))??0)/100};
-const groups={};for(const r of pool){if(portionIssue(r))continue;r.entries=Object.entries(r.ingredients);r.direct=r.entries.reduce((sum,[k,v])=>sum+(pantry.has(k)?0:v*food[k][1]/((food[k][4]||'г')==='шт'?1:1000)*serv),0);r.pref=preferenceScore(r);r.nutrition=nutritionPenalty(r);r.meat=isAnimalMain(r);r.signature=r.type+'|'+Object.keys(r.ingredients).sort().join(',');(groups[r.type]??=[]).push(r)}
+const caps=quantityLimits(),serv=portions(),wanted=wishKeys();
+const itemCost=(k,n)=>{if(!n)return 0;return (centsForPurchase(n*serv,priceRow(k))??0)/100};
+const groups={};for(const r of pool){if(portionIssue(r))continue;r.entries=Object.entries(r.ingredients);r.direct=r.entries.reduce((sum,[k,v])=>sum+v*food[k][1]/((food[k][4]||'г')==='шт'?1:1000)*serv,0);r.pref=preferenceScore(r)+weekTasteScore(r);r.nutrition=nutritionPenalty(r);r.meat=isAnimalMain(r);r.signature=r.type+'|'+Object.keys(r.ingredients).sort().join(',');(groups[r.type]??=[]).push(r)}
 const target=['Без ограничений','Сбалансированное','Высокобелковое','Высокоуглеводное'].includes(s.diet)&&s.days.length>=4?Math.ceil(s.days.length/2):0;
 const meatSlots=ordered.filter(p=>(groups[p.meal]||[]).some(r=>r.meat));
 const meatTarget=meatSlots.length?Math.min(target,meatSlots.length):0;

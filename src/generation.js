@@ -1,5 +1,6 @@
 const STAGING_ORIGIN='';
-const STAGING_PAUSED_MESSAGE='Подбор на тестовом стенде выключен. Анкета осталась на этом устройстве.';
+const STAGING_PAUSED_MESSAGE='На закрытом стенде подбор выключен. Анкета осталась на этом устройстве.';
+const STAGING_LOGIN_MESSAGE='Срок действия входа истёк. Введите код беты снова. Анкета сохранилась.';
 const CLOUD_API='https://ladno.anufrievdenis1996-4f6.workers.dev';
 const PUBLIC_PRICE_URL='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json';
 const onStaging=!!STAGING_ORIGIN&&location.origin===STAGING_ORIGIN;
@@ -64,6 +65,7 @@ async function serverCapability(signal){
   if(signal?.aborted)return {mode:'local'};
   try{
    const r=await timedFetch(base+'/version',{cache:'no-store',credentials:'omit',redirect:'error'},10000,signal);
+   if(onStaging&&r.status===401)return {mode:'staging-login'};
    if(!r.ok)continue;const v=await r.json();
    const paused=onStaging&&v?.stageStatus==='generation-paused';
    if(paused&&!v.jobStatusAvailable)return {mode:'staging-paused'};
@@ -84,7 +86,7 @@ function decodeSelection(raw,candidates){
 function buildAIRequest(correction='',timeout=100000,capability={mode:'legacy',foodIds:originalFoodIds}){
  syncCustomProducts();syncCustomGuards();const preferred=new Set([...s.likes,...s.weekLikes,...s.customLikes.map(wishKey),...wishKeys()]);const available=Object.keys(food).filter(k=>(capability.mode==='generate'?(capability.foodIds.has(k)||(capability.customProducts&&customId(k)&&customAllowed(k))):originalFoodIds.has(k))&&allowed({name:food[k][0],ingredients:{[k]:1},time:0,equipment:[]}));available.sort((a,b)=>Number(preferred.has(b))-Number(preferred.has(a))||Number(baseFoodIds.has(b))-Number(baseFoodIds.has(a)));const ids=new Set(available.slice(0,120));
  const catalog=Object.fromEntries(Object.entries(food).filter(([id])=>ids.has(id)&&allowed({name:food[id][0],ingredients:{[id]:1},time:0,equipment:[]})).map(([id,f])=>{return [id,priceRow(id)]}));
- const profile={personal:null,store:s.store,stores:s.storeChoices,goal:s.children?'Обычное питание':s.goal,likes:s.likes.map(k=>food[k]?.[0]).filter(Boolean).concat(s.customLikes,extraItems().map(x=>x.name)).slice(0,60),customDislikes:[...new Set([...s.customDislikes,...s.weekCustomDislikes])].slice(0,60),adults:s.adults,children:s.children,servings:portions(),days:s.days,meals:s.meals,equipment:s.equipment,diet:s.diet,style:s.style,allergies:[...new Set([...s.allergies,...s.customAllergies.map(name=>food[wishKey(name)]?.[0]||name)])],dislikes:[...new Set([...s.dislikes,...s.weekDislikes,...customAllergenKeys(),...s.weekCustomDislikes.map(wishKey),...s.customDislikes.map(wishKey)])].filter(k=>ids.has(k)).slice(0,60),dislikeNames:[...new Set([...s.dislikes,...s.weekDislikes].map(k=>food[k]?.[0]).filter(Boolean).concat(s.customDislikes,s.weekCustomDislikes))].slice(0,60),pantry:s.pantry.filter(k=>ids.has(k)),budget:s.budget,weeklyExtras:[],weeklyExtrasKnownCost:0,weeklyExtrasUnknownPrices:0,wishes:extraItems().map(x=>x.name),quantityLimits:baseLimits(quantityLimits(),ids),dailyQuantityLimits:baseLimits(dailyGuard,ids),servingQuantityLimits:baseLimits(servingGuard,ids)};
+ const profile={personal:null,store:s.store,stores:s.storeChoices,goal:s.children?'Обычное питание':s.goal,likes:s.likes.map(k=>food[k]?.[0]).filter(Boolean).concat(s.customLikes,extraItems().map(x=>x.name)).slice(0,60),customDislikes:[...new Set([...s.customDislikes,...s.weekCustomDislikes])].slice(0,60),adults:s.adults,children:s.children,servings:portions(),days:s.days,meals:s.meals,equipment:s.equipment,diet:s.diet,style:s.style,allergies:[...new Set([...s.allergies,...s.customAllergies.map(name=>food[wishKey(name)]?.[0]||name)])],dislikes:[...new Set([...s.dislikes,...s.weekDislikes,...customAllergenKeys(),...s.weekCustomDislikes.map(wishKey),...s.customDislikes.map(wishKey)])].filter(k=>ids.has(k)).slice(0,60),dislikeNames:[...new Set([...s.dislikes,...s.weekDislikes].map(k=>food[k]?.[0]).filter(Boolean).concat(s.customDislikes,s.weekCustomDislikes))].slice(0,60),pantry:[],mealPreferences:s.tasteWant.length||s.tasteAvoid.length?{want:weekTasteOptions.filter(x=>s.tasteWant.includes(x)),avoid:weekTasteOptions.filter(x=>s.tasteAvoid.includes(x))}:undefined,budget:s.budget,weeklyExtras:[],weeklyExtrasKnownCost:0,weeklyExtrasUnknownPrices:0,wishes:extraItems().map(x=>x.name),quantityLimits:baseLimits(quantityLimits(),ids),dailyQuantityLimits:baseLimits(dailyGuard,ids),servingQuantityLimits:baseLimits(servingGuard,ids)};
  const candidates=capability.mode==='select'?recipes.slice(0,builtinCount).map((r,id)=>({r,id})).filter(({r})=>s.meals.includes(r.type)&&allowed(r)&&Object.entries(r.ingredients).every(([k,v])=>Object.hasOwn(catalog,k)&&Number.isInteger(v)&&v<=(servingGuard[k]||0))).map(({r,id})=>({id,name:r.name,type:r.type,time:r.time,ingredients:r.ingredients})):null;
  if(candidates&&s.meals.some(m=>!candidates.some(r=>r.type===m)))throw Error('Нет подходящих рецептов для всех приёмов пищи.');
  return {profile,catalog,correction,requestId:requestId(),timeoutMs:Math.max(1000,Math.min(100000,timeout-2500)),...(capability.mode==='generate'?{mode:'generate',...(capability.recipeSteps?{recipeSteps:true}:{})}:{})};
@@ -430,7 +432,15 @@ async function generateAI({retryRequested=false,checkOnly=false}={}){
  aiBusy=true;aiError='';const token=++generationToken,startedAt=Date.now(),controller=new AbortController();generationController=controller;s.view=tab;generationStartedAt=Date.now();generationProgress='';generationDays=null;save();render();generationStatusTimer=setTimeout(()=>{if(token===generationToken&&aiBusy){const el=document.querySelector('#generation-status');if(el)el.textContent='Ещё ждём ответа. Пока оставьте вкладку открытой.'}},10000);
  try{
  if(!serverJob)await refreshPublicPrices(controller.signal);if(token!==generationToken)return;
- const capability=await serverCapability(controller.signal);if(token!==generationToken)return;if(capability.mode==='staging-paused'||capability.paused&&!serverJob)throw Error(STAGING_PAUSED_MESSAGE);if(capability.mode==='local')throw Error('Не удалось подключиться к серверу ИИ.');if(s.budget===0&&!capability.zeroBudget)throw Error('Для нулевого бюджета требуется обновление сервера.');if((s.allergies.length||s.customAllergies.length)&&!capability.recipeSteps)throw Error('Сервер с проверкой рецептов для вашего профиля пока недоступен.');
+ const capability=await serverCapability(controller.signal);if(token!==generationToken)return;if(capability.mode==='staging-paused'||capability.paused&&!serverJob){
+  if(!checkOnly&&!retryRequested&&!serverJob){
+   generationTab='plan';
+   const issue=generate();
+   if(issue)throw Error(issue);
+   return;
+  }
+  throw Error(STAGING_PAUSED_MESSAGE);
+ }if(capability.mode==='staging-login')throw Error(STAGING_LOGIN_MESSAGE);if(capability.mode==='local')throw Error('Не удалось подключиться к серверу ИИ.');if(s.budget===0&&!capability.zeroBudget)throw Error('Для нулевого бюджета требуется обновление сервера.');if((s.allergies.length||s.customAllergies.length)&&!capability.recipeSteps)throw Error('Сервер с проверкой рецептов для вашего профиля пока недоступен.');
  if(serverJob&&!capability.durableJobs)throw Error('Серверная задача пока недоступна. Повторите позже, чтобы не потерять прогресс.');
  if(serverJob&&s.days.length===1)throw Error('Есть сохранённый серверный подбор. Чтобы начать подбор на один день, сначала явно отмените предыдущую задачу.');
  let result,retried=false;const compact=false,remaining=()=>Math.max(1000,205000-(Date.now()-startedAt));

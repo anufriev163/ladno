@@ -721,3 +721,31 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
  .quiz-content .panel.row>.counter{gap:4px}
  .quiz-content .panel.row>.counter button{width:44px;height:44px;flex-basis:44px}
 }
+
+/* Desktop: keep the current step and its action together in one centered column. */
+@media(min-width:960px) and (hover:hover) and (pointer:fine){
+ #app:has(>.quiz-content:not(.welcome-main)){
+  --quiz-gutter:clamp(28px,4vw,48px);
+  max-width:824px;
+  justify-content:center;
+  padding-block:clamp(24px,6vh,72px);
+ }
+ #app:has(>.quiz-content:not(.welcome-main))>header{padding:0 var(--quiz-gutter) 16px}
+ #app:has(>.quiz-content:not(.welcome-main))>.progress{margin-inline:var(--quiz-gutter)}
+ #app>.quiz-content:not(.welcome-main){flex:none;padding:32px var(--quiz-gutter) 20px}
+ #app>.quiz-content:not(.welcome-main) .quiz-phase,
+ #app>.quiz-content:not(.welcome-main) .question-heading{text-align:center}
+ #app>.quiz-content:not(.welcome-main) .question-heading p{margin-inline:auto}
+ #app:has(>.quiz-content:not(.welcome-main))>.footer{
+  position:static;transform:none;padding:4px var(--quiz-gutter) 0;border-top:0;
+ }
+ #app:has(>.quiz-content:not(.welcome-main))>.footer .primary{margin-inline:auto}
+ #app:has(>.tabbar){max-width:1360px}
+ #app>.tabbar .desktop-brand{font-size:1.9rem;letter-spacing:-.02em}
+ #app>.tabbar .desktop-nav-label{font-size:.77rem;line-height:1.35;margin-top:-4px}
+ #app:has(>.tabbar)>main{justify-self:center;max-width:1120px}
+ #app:has(>.tabbar)>main.plan-page{max-width:876px}
+ #app:has(>.tabbar)>main.narrow-page,#app:has(>.tabbar)>main.error-page{max-width:800px}
+ #app:has(>.tabbar)>header:has(.back){justify-self:center;width:100%;max-width:1120px}
+ #app:has(>.tabbar):has(>main.narrow-page)>header:has(.back){max-width:800px}
+}
