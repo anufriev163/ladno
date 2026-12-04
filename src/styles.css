@@ -789,3 +789,29 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
  .empty-paper-line:nth-child(4) b{width:89%}
  .empty-paper-line:nth-child(5) b{width:64%}
 }
+
+/* Keep desktop questionnaire controls on a single, compact reading axis. */
+@media(min-width:960px) and (hover:hover) and (pointer:fine){
+ body:has(#app>.quiz-content:not(.welcome-main)){background:#f5f6f2}
+ #app:has(>.quiz-content:not(.welcome-main)){
+  --quiz-gutter:20px;
+  max-width:588px;
+  justify-content:flex-start;
+  padding-block:clamp(36px,11vh,96px) 36px;
+ }
+ #app:has(>.quiz-content:not(.welcome-main))>header{min-height:54px;padding-bottom:8px}
+ #app:has(>.quiz-content:not(.welcome-main))>.progress{background:#e3e8dc}
+ #app>.quiz-content:not(.welcome-main){padding-top:25px;padding-bottom:12px}
+ #app>.quiz-content:not(.welcome-main) .quiz-phase,
+ #app>.quiz-content:not(.welcome-main) .question-heading{text-align:left}
+ #app>.quiz-content:not(.welcome-main) .quiz-phase{margin-bottom:5px}
+ #app>.quiz-content:not(.welcome-main) .question-heading{margin-bottom:18px}
+ #app>.quiz-content:not(.welcome-main) .question-heading h1{font-size:clamp(1.75rem,2.4vw,2.125rem)}
+ #app>.quiz-content:not(.welcome-main) .question-heading p{margin-inline:0}
+ #app>.quiz-content:not(.welcome-main) .panel.row:has(>.counter){
+  min-height:76px;margin:10px 0;padding:12px 14px;background:#fff;border-color:#e0e5d7;
+ }
+ #app>.quiz-content:not(.welcome-main) .counter button{background:#eff2e9}
+ #app:has(>.quiz-content:not(.welcome-main))>.footer{padding-top:0;background:transparent}
+ #app:has(>.quiz-content:not(.welcome-main))>.footer .primary{width:100%;margin:0}
+}

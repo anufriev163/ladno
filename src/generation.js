@@ -432,15 +432,21 @@ async function generateAI({retryRequested=false,checkOnly=false}={}){
  aiBusy=true;aiError='';const token=++generationToken,startedAt=Date.now(),controller=new AbortController();generationController=controller;s.view=tab;generationStartedAt=Date.now();generationProgress='';generationDays=null;save();render();generationStatusTimer=setTimeout(()=>{if(token===generationToken&&aiBusy){const el=document.querySelector('#generation-status');if(el)el.textContent='Ещё ждём ответа. Пока оставьте вкладку открытой.'}},10000);
  try{
  if(!serverJob)await refreshPublicPrices(controller.signal);if(token!==generationToken)return;
- const capability=await serverCapability(controller.signal);if(token!==generationToken)return;if(capability.mode==='staging-paused'||capability.paused&&!serverJob){
-  if(!checkOnly&&!retryRequested&&!serverJob){
-   generationTab='plan';
-   const issue=generate();
-   if(issue)throw Error(issue);
-   return;
-  }
-  throw Error(STAGING_PAUSED_MESSAGE);
- }if(capability.mode==='staging-login')throw Error(STAGING_LOGIN_MESSAGE);if(capability.mode==='local')throw Error('Не удалось подключиться к серверу ИИ.');if(s.budget===0&&!capability.zeroBudget)throw Error('Для нулевого бюджета требуется обновление сервера.');if((s.allergies.length||s.customAllergies.length)&&!capability.recipeSteps)throw Error('Сервер с проверкой рецептов для вашего профиля пока недоступен.');
+ const capability=await serverCapability(controller.signal);if(token!==generationToken)return;
+ if(capability.mode==='staging-login')throw Error(STAGING_LOGIN_MESSAGE);
+ const stagePaused=onStaging&&(capability.mode==='staging-paused'||capability.paused);
+ // Once the invite-gated app is loaded, bundled recipes remain usable if
+ // the staging status endpoint is down. Never replace a saved server job.
+ const stageOffline=onStaging&&capability.mode==='local';
+ if((stagePaused||stageOffline)&&!checkOnly&&!retryRequested&&!serverJob){
+  generationTab='plan';
+  const issue=generate();
+  if(issue)throw Error(issue);
+  return;
+ }
+ if(stagePaused&&!serverJob)throw Error(STAGING_PAUSED_MESSAGE);
+ if(capability.mode==='local')throw Error(serverJob?'Серверная задача сохранена. Проверьте подключение и нажмите «Проверить подбор».':'Не удалось подключиться к серверу ИИ.');
+ if(s.budget===0&&!capability.zeroBudget)throw Error('Для нулевого бюджета требуется обновление сервера.');if((s.allergies.length||s.customAllergies.length)&&!capability.recipeSteps)throw Error('Сервер с проверкой рецептов для вашего профиля пока недоступен.');
  if(serverJob&&!capability.durableJobs)throw Error('Серверная задача пока недоступна. Повторите позже, чтобы не потерять прогресс.');
  if(serverJob&&s.days.length===1)throw Error('Есть сохранённый серверный подбор. Чтобы начать подбор на один день, сначала явно отмените предыдущую задачу.');
  let result,retried=false;const compact=false,remaining=()=>Math.max(1000,205000-(Date.now()-startedAt));

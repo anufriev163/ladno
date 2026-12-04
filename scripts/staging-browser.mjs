@@ -23,6 +23,8 @@ assert.ok(engine,'Expected chromium or webkit');
 const isolated=process.argv.includes('--isolated');
 const paused=process.argv.includes('--paused');
 const desktop=process.argv.includes('--desktop');
+const versionOffline=process.argv.includes('--version-offline');
+assert.ok(!versionOffline||isolated&&paused,'Version outage simulation requires a paused isolated build');
 assert.ok(!desktop||isolated&&paused,'Desktop scenario expects a paused isolated build');
 const pilot=process.argv.includes('--pilot');
 const recover=process.argv.includes('--recover');
@@ -109,6 +111,7 @@ try{
    const session=(await context.cookies(url.origin)).find(c=>c.name==='__Host-ladno-beta');
    if(session)forward.cookie=session.name+'='+session.value;
   }
+  if(versionOffline&&url.pathname==='/version'&&method==='GET'){trace.push({method,path:url.pathname,status:503,code:'SIMULATED_OUTAGE'});return route.fulfill({status:503,contentType:'application/json',body:'{}'});}
   const response=await mf.dispatchFetch((stageOrigin||'https://local.test')+url.pathname+url.search,{method,redirect:'manual',headers:forward,...(method==='POST'?{body:request.postData()}: {})});
   let code=null;try{const data=await response.clone().json();code=typeof data.code==='string'&&/^[A-Z_]{1,50}$/.test(data.code)?data.code:null}catch{}
   trace.push({method,path:url.pathname,status:response.status,code});
@@ -260,11 +263,12 @@ try{
   await page.getByRole('button',{name:'Настройки',exact:true}).click();
   await checkSettings(page);
   assert.equal(starts,0);assert.equal(providerCalls,0);assert.equal(verificationCalls,0);
+  if(versionOffline)assert.ok(trace.some(x=>x.path==='/version'&&x.status===503));
   assert.equal(trace.filter(x=>x.method==='POST'&&x.path.startsWith('/api/')).length,0);
   await page.reload({waitUntil:'domcontentloaded'});
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).profileComplete),true);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
-  console.log(JSON.stringify({browser:engineName,viewport,paused,profilePreserved:true,localMenu:true,purchasePersisted:true,providerCalls},null,2));
+  console.log(JSON.stringify({browser:engineName,viewport,paused,versionOffline,profilePreserved:true,localMenu:true,purchasePersisted:true,providerCalls},null,2));
  }else{
   await page.locator('#generation-status').waitFor();
   await page.waitForFunction(()=>{try{return JSON.parse(localStorage.getItem('ladno-server-job-v1'))?.confirmed===true}catch{return false}},null,{timeout:30000});
