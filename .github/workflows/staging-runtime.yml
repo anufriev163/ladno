@@ -25,6 +25,11 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }}
       - run: npm run build:staging
+      - name: Tablet layout and touch flows
+        run: |
+          for preset in ipad-portrait ipad-landscape android-portrait android-landscape; do
+            node scripts/staging-browser.mjs "${{ matrix.browser }}" --isolated --tablet="$preset"
+          done
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated --paused
       - run: node scripts/staging-browser.mjs ${{ matrix.browser }} --isolated --pilot

@@ -24,6 +24,16 @@ const isolated=process.argv.includes('--isolated');
 const paused=process.argv.includes('--paused');
 const pilot=process.argv.includes('--pilot');
 const recover=process.argv.includes('--recover');
+const tabletPresets=new Map([
+ ['ipad-portrait',{width:768,height:1024}],
+ ['ipad-landscape',{width:1024,height:768}],
+ ['android-portrait',{width:800,height:1280}],
+ ['android-landscape',{width:1280,height:800}]
+]);
+const tabletOption=process.argv.find(arg=>arg.startsWith('--tablet='));
+const tablet=tabletOption?.slice('--tablet='.length);
+const tabletViewport=tabletPresets.get(tablet);
+assert.ok(!tabletOption||isolated&&!paused&&tabletViewport,'Use --tablet=<preset> with an active isolated build');
 assert.ok(!recover||isolated&&!pilot&&!paused,'--recover requires a simulated isolated non-pilot');
 assert.ok(!pilot||isolated&&!paused,'--pilot requires an active isolated build');
 assert.ok(!paused||isolated,'--paused requires --isolated');
@@ -84,9 +94,9 @@ const catalog=await readFile(new URL(isolated?'../.staging-build/catalog-prices.
 let browser,page,lastStart,starts=0,acks=0,lostStart=false;const trace=[],errors=[],unexpectedBrowserHosts=[];
 try{
  browser=await engine.launch({headless:true,...(engineName==='chromium'&&process.env.STAGING_CHROMIUM_PATH?{executablePath:process.env.STAGING_CHROMIUM_PATH}:{})});
- // Emulate each phone from navigation; resizing a live mobile context can
+ // Set the phone or tablet size before navigation; resizing a live mobile context can
  // desynchronize Chromium's visual viewport and pointer coordinates.
- const viewport=isolated?{width:390,height:844}:{width:320,height:680};
+ const viewport=tabletViewport??(isolated?{width:390,height:844}:{width:320,height:680});
  const context=await browser.newContext({viewport,isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
  // No route.continue(): browser and Worker are isolated from real services.
  await context.route('**/*',async route=>{
@@ -298,6 +308,20 @@ try{
   }
   const assertFit=async label=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),label+' fits a '+viewport.width+' px viewport');
   await assertFit('Weekly menu');
+  if(tablet){
+   assert.equal(await page.evaluate(()=>matchMedia('(pointer:coarse)').matches),true);
+   const portrait=viewport.width<viewport.height;
+   const nav=page.locator('.tabbar');
+   assert.equal(await nav.getByRole('button').count(),3);
+   for(const tab of await nav.getByRole('button').all()){
+    const rect=await tab.boundingBox();
+    assert.ok(rect&&rect.height>=44&&rect.width>=44,'Touch navigation targets are at least 44 px');
+   }
+   assert.ok(await nav.evaluate((el,isPortrait)=>{
+    const rect=el.getBoundingClientRect(), main=document.querySelector('main').getBoundingClientRect();
+    return isPortrait?Math.abs(rect.bottom-innerHeight)<=1:rect.right<=main.left+1&&rect.height>innerHeight/2;
+   },portrait),portrait?'Portrait navigation is at the bottom':'Landscape navigation is in a separate sidebar');
+  }
   const selectedDay=await page.locator('.week-day[aria-pressed="true"]').innerText();
   const mealButton=page.locator('.meal-open').first();
   const visibleMeal=(await mealButton.locator('b').textContent()).trim();
@@ -308,6 +332,11 @@ try{
   await page.getByRole('heading',{name:'Приготовление',exact:true}).waitFor();
   assert.ok(await page.locator('.recipe-method li').count()>0);
   await assertFit('Recipe');
+  if(tablet)assert.ok(await page.evaluate(()=>{
+   const ingredients=document.querySelector('.recipe-ingredients').getBoundingClientRect();
+   const method=document.querySelector('.recipe-method').getBoundingClientRect();
+   return ingredients.right<=method.left&&Math.abs(ingredients.top-method.top)<=1;
+  }),'Tablet recipe keeps ingredients and cooking steps side by side');
   await page.getByRole('button',{name:'Назад',exact:true}).click();
   await page.getByRole('heading',{name:'Меню на неделю',exact:true}).waitFor();
   assert.equal(await page.locator('.week-day[aria-pressed="true"]').innerText(),selectedDay);
@@ -316,6 +345,7 @@ try{
   await page.getByText('Нет интернета.',{exact:false}).waitFor();
   await page.getByRole('button',{name:'К списку покупок',exact:true}).click();
   await assertFit('Shopping list');
+  assert.match(await page.locator('.budget-note').textContent(),/\d\u00a0₽/u,'The currency stays with the amount when wrapping');
   assert.equal(await page.getByRole('button',{name:/^Бюджет\s+.+₽$/u}).count(),1);
   assert.equal(await page.getByRole('button',{name:'Копировать список',exact:true}).count(),1);
   const checkbox=page.locator('input[data-check="oats"]');
@@ -348,7 +378,7 @@ try{
   assert.ok(await page.evaluate(()=>{
    const first=document.querySelector('.grocery:not([hidden]) .itemname')?.getBoundingClientRect();
    const bar=document.querySelector('.tabbar')?.getBoundingClientRect();
-   return first&&bar&&first.bottom<=bar.top;
+   return first&&bar&&first.top>=0&&first.bottom<=innerHeight&&(first.left>=bar.right||first.bottom<=bar.top);
   }),'A grocery name is visible before scrolling');
 
   await page.reload({waitUntil:'domcontentloaded'});assert.equal(await checkbox.isChecked(),true);
@@ -363,7 +393,7 @@ try{
   if(isolated)await checkBetaFeedback(page);
   else assert.equal(await page.getByRole('region',{name:'Обратная связь о бете'}).count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
-  console.log(JSON.stringify({browser:engineName+' mobile viewport',isolated,pilot,recover,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
+  console.log(JSON.stringify({browser:engineName+(tablet?' tablet viewport':' mobile viewport'),viewport,tablet,isolated,pilot,recover,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
  }
  if(isolated){
   // Both branches already opened Settings.
