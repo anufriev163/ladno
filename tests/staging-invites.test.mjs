@@ -113,3 +113,26 @@ test('only the authorized invite can use the live pilot; missing or invalid sett
  assert.equal(response.status,403);
  assert.equal((await response.json()).code,'PILOT_WEEK_ONLY');
 });
+
+
+test('continuous staging AI remains owner-only even outside pilot mode',async()=>{
+ const {env}=stub();
+ const secondCode=randomBytes(18).toString('base64url'),secondDigest=createHash('sha256').update(secondCode).digest('hex');
+ const live={...env,STAGING_AI_ENABLED:'true',STAGING_PILOT_ONLY:'false',
+  STAGING_PILOT_INVITE_DIGEST:digest,BETA_INVITE_DIGESTS:[digest,secondDigest].join(','),
+  ANYMODEL_API_KEY:'synthetic',MENU_QUOTA:{},REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'synthetic',TURNSTILE_SECRET:'synthetic',SESSION_SIGNING_KEY:'synthetic'};
+ const owner=getCookie(await call(live,'/beta/login',form()));
+ const other=getCookie(await call(live,'/beta/login',form(secondCode)));
+ assert.equal((await (await call(live,'/version',withCookie(owner))).json()).ready,true);
+ for(const [settings,cookie] of [[live,other],[{...live,STAGING_PILOT_INVITE_DIGEST:undefined},owner]]){
+  assert.equal((await (await call(settings,'/version',withCookie(cookie))).json()).ready,false);
+  for(const path of ['/api/menu','/api/session','/api/jobs/start','/api/jobs/status']){
+   const response=await call(settings,path,{method:'POST',headers:{Origin:host,Cookie:cookie}});
+   assert.equal(response.status,403);
+   assert.equal((await response.json()).code,'STAGING_OWNER_ONLY');
+  }
+  assert.equal((await call(settings,'/',withCookie(cookie))).status,200);
+ }
+ const req=await call(live,'/api/menu',{method:'POST',headers:{Origin:host,Cookie:owner}});
+ assert.notEqual((await req.json()).code,'PILOT_WEEK_ONLY');
+});

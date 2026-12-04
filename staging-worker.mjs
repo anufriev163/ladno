@@ -102,11 +102,12 @@ async function route(request,env,ctx){
   return Response.json({code:'BETA_INVITE_REQUIRED'},{status:401});
  }
  if(path.startsWith('/api/')||path==='/version'||path==='/health'){
-  if(stagingPilotOnly(env)){
+  const pilot=stagingPilotOnly(env);
+  if(pilot||env.STAGING_AI_ENABLED==='true'){
    const owner=env.STAGING_PILOT_INVITE_DIGEST;
-   // Other invitees can still see the stage and catalog, but never start this paid pilot.
+   // Generated menus can spend money. An invite to the beta does not authorize either live mode.
    if(!DIGEST.test(owner||'')||owner!==digest){
-    if(path.startsWith('/api/jobs/')||path==='/api/menu'||path==='/api/session')return Response.json({code:'PILOT_OWNER_ONLY'},{status:403});
+    if(path.startsWith('/api/jobs/')||path==='/api/menu'||path==='/api/session')return Response.json({code:pilot?'PILOT_OWNER_ONLY':'STAGING_OWNER_ONLY'},{status:403});
     if(path==='/version'||path==='/health')return backend.fetch(request,{...env,STAGING_AI_ENABLED:'false',STAGING_PILOT_ID:undefined},ctx);
    }
   }
