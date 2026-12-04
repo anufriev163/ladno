@@ -1,5 +1,5 @@
 const STAGING_ORIGIN='';
-const STAGING_PAUSED_MESSAGE='На закрытом стенде подбор выключен. Анкета осталась на этом устройстве.';
+const STAGING_PAUSED_MESSAGE='ИИ-подбор на закрытом стенде выключен. Ответы анкеты сохранены.';
 const STAGING_LOGIN_MESSAGE='Срок действия входа истёк. Введите код беты снова. Анкета сохранилась.';
 const CLOUD_API='https://ladno.anufrievdenis1996-4f6.workers.dev';
 const PUBLIC_PRICE_URL='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json';
@@ -435,11 +435,7 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  const capability=await serverCapability(controller.signal);if(token!==generationToken)return;
  if(capability.mode==='staging-login')throw Error(STAGING_LOGIN_MESSAGE);
  const stagePaused=onStaging&&(capability.mode==='staging-paused'||capability.paused);
- // Once the invite-gated app is loaded, bundled recipes remain usable if
- // the staging status endpoint is down. Never replace a saved server job.
- const stageOffline=onStaging&&capability.mode==='local';
- // A confirmed missing old job must not prevent a new local menu. Other
- // status failures do not prove the saved job is gone.
+ // Clear only a confirmed missing job. Never substitute catalog recipes for AI.
  if(stagePaused&&capability.durableJobs&&serverJob&&!checkOnly&&!retryRequested&&!serverJobCancelPending){
   const previous=serverJob;
   try{await durableRequest(previous,'status',null,capability,controller.signal)}catch(e){
@@ -447,14 +443,8 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
   }
   if(token!==generationToken)return;
  }
- if((stagePaused||stageOffline)&&!checkOnly&&!retryRequested&&!serverJob){
-  generationTab='plan';
-  const issue=generate();
-  if(issue)throw Error(issue);
-  return;
- }
  if(stagePaused&&!serverJob)throw Error(STAGING_PAUSED_MESSAGE);
- if(capability.mode==='local')throw Error(serverJob?'Серверная задача сохранена. Проверьте подключение и нажмите «Проверить подбор».':'Не удалось подключиться к серверу ИИ.');
+ if(capability.mode==='local')throw Error(serverJob?'Серверная задача сохранена. Проверьте подключение и нажмите «Проверить подбор».':onStaging?'Не удалось подключиться к серверу ИИ. Ответы анкеты сохранены.':'Не удалось подключиться к серверу ИИ.');
  if(s.budget===0&&!capability.zeroBudget)throw Error('Для нулевого бюджета требуется обновление сервера.');if((s.allergies.length||s.customAllergies.length)&&!capability.recipeSteps)throw Error('Сервер с проверкой рецептов для вашего профиля пока недоступен.');
  if(serverJob&&!capability.durableJobs)throw Error('Серверная задача пока недоступна. Повторите позже, чтобы не потерять прогресс.');
  if(serverJob&&s.days.length===1)throw Error('Есть сохранённый серверный подбор. Чтобы начать подбор на один день, сначала явно отмените предыдущую задачу.');

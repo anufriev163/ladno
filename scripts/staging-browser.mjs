@@ -254,12 +254,6 @@ try{
  await amount.fill('101');
  await page.locator('[data-act="next"]').click();
  assert.equal(await amount.getAttribute('aria-invalid'),'true');
- if(desktop){
-  await amount.fill('0');
-  await page.getByRole('button',{name:'Составить меню',exact:true}).click();
-  await page.getByRole('alert').getByText(/С бюджетом 0 ₽/).waitFor();
-  await page.getByText('4 человека, 7 дней',{exact:true}).waitFor();
- }
  await amount.fill(desktop?'10000':'4500');
  assert.equal(await slider.inputValue(),desktop?'10000':'4500');
  if(desktop){
@@ -268,28 +262,24 @@ try{
  }
  await page.locator('[data-act="next"]').click();
  if(paused){
-  await page.getByRole('heading',{name:'Меню на неделю',exact:true}).waitFor();
-  await page.getByText('Составлено из готовых рецептов, без ИИ.',{exact:true}).waitFor();
-  const local=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
-  assert.equal(local.budget,desktop?10000:4500);assert.equal(local.adults,desktop?4:1);assert.equal(local.source,'local');
-  assert.equal(local.plan.length,21);assert.deepEqual(local.tasteWant,['Сладкое']);assert.deepEqual(local.tasteAvoid,['Жареное']);
-  assert.equal('pantry' in local,false);
-  await page.getByRole('button',{name:'К списку покупок',exact:true}).click();
-  assert.ok(await page.locator('[data-check]').count()>0);
-  const localCheck=page.locator('[data-check]').first();
-  await localCheck.check();
-  await page.reload({waitUntil:'domcontentloaded'});
-  assert.equal(await localCheck.isChecked(),true);
-  assert.equal(await page.getByText('Свои цены магазина',{exact:false}).count(),0);
-  await page.getByRole('button',{name:'Настройки',exact:true}).click();
-  await checkSettings(page);
+  const reason=versionOffline?/Не удалось подключиться к серверу ИИ/i:/ИИ-подбор на закрытом стенде выключен/i;
+  await page.getByRole('alert').getByText(reason).waitFor();
+  await page.getByRole('heading',{name:'Сколько хотите потратить?',exact:true}).waitFor();
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
+  assert.equal(saved.budget,desktop?10000:4500); assert.equal(saved.adults,desktop?4:1);
+  assert.equal(saved.plan.length,0); assert.notEqual(saved.source,'local');
+  assert.deepEqual(saved.tasteWant,['Сладкое']);assert.deepEqual(saved.tasteAvoid,['Жареное']);
   assert.equal(starts,0);assert.equal(providerCalls,0);assert.equal(verificationCalls,0);
   if(versionOffline)assert.ok(trace.some(x=>x.path==='/version'&&x.status===503));
   assert.equal(trace.filter(x=>x.method==='POST'&&x.path.startsWith('/api/')).length,0);
   await page.reload({waitUntil:'domcontentloaded'});
-  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).profileComplete),true);
+  await page.getByRole('heading',{name:'Сколько хотите потратить?',exact:true}).waitFor();
+  assert.equal(await amount.inputValue(),desktop?'10000':'4500');
+  for(let i=0;i<4;i++)await page.getByRole('button',{name:'Назад',exact:true}).click();
+  await page.getByRole('button',{name:'Настройки',exact:true}).click();
+  await checkSettings(page);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
-  console.log(JSON.stringify({browser:engineName,viewport,paused,versionOffline,profilePreserved:true,localMenu:true,purchasePersisted:true,providerCalls},null,2));
+  console.log(JSON.stringify({browser:engineName,viewport,paused,versionOffline,profilePreserved:true,substituteMenu:false,providerCalls},null,2));
  }else{
   await page.locator('#generation-status').waitFor();
   await page.waitForFunction(()=>{try{return JSON.parse(localStorage.getItem('ladno-server-job-v1'))?.confirmed===true}catch{return false}},null,{timeout:30000});
