@@ -370,3 +370,28 @@ test('owner status retains the fixed reason after rejection and does not leak mo
  assert.match(attempts[1],/только ключи из текущего catalog/);
  assert.doesNotMatch(attempts[1]+JSON.stringify(state),/not_a_real_food|PRIVATE_MODEL_TEXT/);
 });
+test('public quota: keeps day one, waits for midnight UTC, then completes original job',async t=>{
+ const start=Date.parse('2026-12-10T20:00:00Z');
+ t.mock.timers.enable({apis:['Date'],now:start});
+ const calls=provider(t),storage=memory(),qStore=memory(), env={ANYMODEL_API_KEY:'synthetic-provider-key',DAILY_AI_LIMIT:'7'};
+ const quota=new MenuQuota({storage:qStore},env);
+ env.MENU_QUOTA={idFromName:name=>name,get:name=>{assert.equal(name,'global');return {fetch:(url,opts)=>quota.fetch(new Request(url,opts))}}};
+ for(let i=0;i<6;i++){
+  const id='unrelated-'+i;
+  for(const action of ['reserve','release']) assert.equal((await quota.fetch(new Request('https://quota.internal/'+action,{method:'POST',body:JSON.stringify({id,ip:'other'})}))).status,200);
+ }
+ const payload=jobInput(fixture());
+ let job=new MenuJob({storage},env);
+ assert.equal((await jobCall(job,'start',{payload})).status,202);
+ await job.alarm();t.mock.timers.tick(1001);await job.alarm();
+ let state=await (await jobCall(job,'status')).json();
+ assert.equal(state.done,1);assert.equal(state.partial.plan.length,3);assert.equal(state.code,'DAILY_LIMIT');
+ assert.equal(state.retryAt,Date.parse('2026-12-11T00:00:01Z'));assert.equal(calls(),1);
+ job=new MenuJob({storage},env);
+ assert.equal((await jobCall(job,'start',{payload})).status,200);
+ t.mock.timers.setTime(state.retryAt-1);await job.alarm();assert.equal(calls(),1);
+ t.mock.timers.tick(1);
+ for(let i=0;i<6;i++){await job.alarm();t.mock.timers.tick(1001)}
+ state=await (await jobCall(job,'status')).json();
+ assert.equal(state.status,'done');assert.equal(state.done,7);assert.equal(calls(),7);assert.equal(state.result.plan.length,21);
+});

@@ -479,8 +479,10 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
 }
 function jobWaitMessage(code,retryAt){
  if(!Number.isFinite(retryAt)||retryAt<=Date.now())return 'Ожидаем доступности сервера.';
- const time=new Date(retryAt).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
- return (code==='DAILY_LIMIT'?'Достигнут дневной лимит. ':'Сервер пока занят. ')+'Следующая попытка не раньше '+time+' по местному времени.';
+ const now=new Date(), retry=new Date(retryAt);
+ const time=retry.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+ const day=retry.toDateString()===now.toDateString()?'':retry.toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' ';
+ return (code==='DAILY_LIMIT'?'Дневной лимит исчерпан. ':'Сервер занят. ')+'Продолжим не раньше '+day+time+' по вашему времени.';
 }
 function updateGenerationProgress(done,total,message){
  if(!Number.isInteger(done)||!Number.isInteger(total)||total<1||total>7||done<0||done>total)return;
@@ -544,7 +546,7 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  if(serverJob&&!capability.durableJobs)throw Error('Серверная задача пока недоступна. Повторите позже, чтобы не потерять прогресс.');
  if(serverJob&&s.days.length===1)throw Error('Есть сохранённый серверный подбор. Чтобы начать подбор на один день, сначала явно отмените предыдущую задачу.');
  let result,retried=false;const compact=false,remaining=()=>Math.max(1000,205000-(Date.now()-startedAt));
- if(capability.mode==='generate'&&s.days.length>1&&capability.durableJobs){clearTimeout(generationStatusTimer);result=await durableWeekly(capability,controller.signal,(done,all,status,retryAt,code)=>{if(token!==generationToken)return;updateGenerationProgress(done,all,status==='waiting'?jobWaitMessage(code,retryAt):status==='done'?'Проверяем общий бюджет и меню.':status==='failed'?'Подбор остановлен.':'Меню готовится на сервере. Можно закрыть вкладку. Вернитесь в этом же браузере.')},retryRequested,checkOnly);retried=true;}
+ if(capability.mode==='generate'&&s.days.length>1&&capability.durableJobs){clearTimeout(generationStatusTimer);result=await durableWeekly(capability,controller.signal,(done,all,status,retryAt,code)=>{if(token!==generationToken)return;updateGenerationProgress(done,all,status==='waiting'?jobWaitMessage(code,retryAt):status==='done'?'Проверяем общий бюджет и меню.':status==='failed'?'Подбор остановлен.':'Можно закрыть вкладку и вернуться позже.')},retryRequested,checkOnly);retried=true;}
  else if(capability.mode==='generate'&&s.days.length>1){clearTimeout(generationStatusTimer);result=await generateWeeklyParts(capability,controller.signal,requestAI,(part,count,done,all)=>{if(token!==generationToken)return;updateGenerationProgress(done,all,part===count?'Проверяем общий бюджет и меню.':'Подбираем блюда на следующий день.');},weeklyResume);retried=true;}else{
  try{result=await requestAI('',Math.min(compact?27000:100000,remaining()),controller.signal,capability)}catch(e){
   if(token!==generationToken)return;if(compact||(e.status&&e.status!==422)||(!e.status&&!/Слишком|Мало разнообразных|порци|некоррект|неполный|запрещённый|Повтор|ограничени|Не найден|неправильный|формате JSON/i.test(e.message||''))||remaining()<15000)throw e;

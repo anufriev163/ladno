@@ -28,6 +28,8 @@ assert.ok(!versionOffline||isolated&&paused,'Version outage simulation requires 
 assert.ok(!desktop||isolated&&paused,'Desktop scenario expects a paused isolated build');
 const pilot=process.argv.includes('--pilot');
 const recover=process.argv.includes('--recover');
+const quotaWait=process.argv.includes('--quota-wait');
+assert.ok(!quotaWait||!isolated,'Use --quota-wait with the public frontend');
 const tabletPresets=new Map([
  ['ipad-portrait',{width:768,height:1024}],
  ['ipad-landscape',{width:1024,height:768}],
@@ -58,7 +60,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
  ...(isolated?{assets:{directory:fileURLToPath(new URL('../.staging-build/',import.meta.url)),binding:'ASSETS',routerConfig:{has_user_worker:true},run_worker_first:true,assetConfig:{html_handling:'none'}}}:{}),
  compatibilityDate:'2025-09-01',cf:false,
  durableObjects:{MENU_QUOTA:{className:'MenuQuota',useSQLite:true},MENU_JOB:{className:'MenuJob',useSQLite:true}},
- bindings:{...(isolated?{STAGING_ORIGIN:stageOrigin,STAGING_AI_ENABLED:paused?'false':'true',BETA_INVITE_DIGESTS:inviteDigest,BETA_SIGNING_KEY:inviteKey,STAGING_PILOT_INVITE_DIGEST:inviteDigest,...(pilot?{STAGING_PILOT_ID:'c'.repeat(32)}:{})}:{}),REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
+ bindings:{...(isolated?{STAGING_ORIGIN:stageOrigin,STAGING_AI_ENABLED:paused?'false':'true',BETA_INVITE_DIGESTS:inviteDigest,BETA_SIGNING_KEY:inviteKey,STAGING_PILOT_INVITE_DIGEST:inviteDigest,...(pilot?{STAGING_PILOT_ID:'c'.repeat(32)}:{})}:{}),REQUIRE_TURNSTILE:'true',TURNSTILE_SITE_KEY:'local-synthetic-site-key',TURNSTILE_SECRET:'local-synthetic-secret',SESSION_SIGNING_KEY:'local-synthetic-signing-key-not-for-production',MENU_TEST_KEY:diagnosticKey,ANYMODEL_API_KEY:'local-synthetic-provider-key',DAILY_AI_LIMIT:quotaWait?'1':'50',DAILY_TEST_AI_LIMIT:'12',MAX_ACTIVE_AI:'4'},
  outboundService:async request=>{
   if(request.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'&&request.method==='POST'){
    verificationCalls++;return Response.json({success:true,hostname:new URL(origin).hostname,action:'menu'});
@@ -99,7 +101,7 @@ try{
  // Set the phone or tablet size before navigation; resizing a live mobile context can
  // desynchronize Chromium's visual viewport and pointer coordinates.
  const viewport=desktop?{width:1440,height:900}:tabletViewport??(isolated?{width:390,height:844}:{width:320,height:680});
- const context=await browser.newContext({viewport,isMobile:!desktop,hasTouch:!desktop,locale:'ru-RU',serviceWorkers:'block'});
+ const context=await browser.newContext({viewport,isMobile:!desktop,hasTouch:!desktop,locale:'ru-RU',...(quotaWait?{timezoneId:'Asia/Yekaterinburg'}:{}),serviceWorkers:'block'});
  // No route.continue(): browser and Worker are isolated from real services.
  await context.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url()),method=request.method();
@@ -226,10 +228,13 @@ try{
  assert.equal(await milk.getAttribute('aria-pressed'),'true');
  assert.equal(starts,0);
  await next();
- await page.locator('[data-key="diet"][data-val="Без мяса"]').click();
- await next();
- await page.getByRole('heading',{name:'Какая техника есть дома?'}).waitFor();
- await next();
+ await page.getByRole('heading',{name:'Где покупаете продукты?'}).waitFor();
+ const diet=page.locator('[data-key="diet"][data-val="Без мяса"]');
+ assert.equal(await diet.isVisible(),false);
+ await page.getByText('Питание и техника',{exact:true}).click();
+ await diet.click();
+ assert.equal(await diet.getAttribute('aria-checked'),'true');
+ assert.equal(await page.locator('.setup-options').evaluate(el=>el.open),true);
  await page.locator('[data-key="storeChoices"][data-val="Пятёрочка"]').click();
  await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
  const scheduleHeading=page.getByRole('heading',{name:'На какие дни готовим?'});
@@ -312,9 +317,29 @@ try{
  }else{
   await page.locator('#generation-status').waitFor();
   await page.waitForFunction(()=>{try{return JSON.parse(localStorage.getItem('ladno-server-job-v1'))?.confirmed===true}catch{return false}},null,{timeout:30000});
-  await page.getByText('Можно закрыть вкладку.',{exact:false}).waitFor();
+  if(!quotaWait)await page.getByText('Можно закрыть вкладку',{exact:false}).waitFor();
   const recovery=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-server-job-v1')));
   assert.equal(starts,1);assert.equal(lostStart,true);
+  if(quotaWait){
+   const check=page.getByRole('button',{name:'Проверить подбор'});
+   const notice=page.getByRole('status').filter({hasText:/Готово 1 из 7 дней.*Дневной лимит исчерпан.*не раньше.*05:00/});
+   await notice.waitFor({timeout:30000});
+   const original=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-server-job-v1')).token);
+   const preview=page.getByRole('region',{name:'Готовые дни меню'});
+   await preview.getByRole('heading',{name:'Готово 1 из 7 дней'}).waitFor();
+   assert.equal(await preview.locator('details').count(),1);
+   await preview.locator('summary').click();
+   await preview.getByText('Завтрак · Овсяные хлопья',{exact:true}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Отменить подбор',exact:true}).isVisible(),false);
+   await page.reload({waitUntil:'domcontentloaded'});
+   await check.waitFor();
+   await preview.getByRole('heading',{name:'Готово 1 из 7 дней'}).waitFor();
+   await check.click();
+   await preview.getByRole('heading',{name:'Готово 1 из 7 дней'}).waitFor();
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-server-job-v1')).token),original);
+   assert.equal(starts,1);assert.equal(providerCalls,1);assert.equal(unexpectedCalls,0);assert.deepEqual(errors,[]);
+   console.log('PASS: public quota exhausted after day 1; ready meals survive reload; local retry time; original job only');
+  }else{
   if(!isolated){
    await page.locator('nav [data-val="shopping"]').click();
    const ready=page.getByRole('button',{name:'Посмотреть готовые блюда'});
@@ -488,6 +513,7 @@ try{
   await checkSettings(page);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
   console.log(JSON.stringify({browser:engineName+(tablet?' tablet viewport':' mobile viewport'),viewport,tablet,isolated,pilot,recover,days:7,slots:21,starts,acks,mockProviderCalls:providerCalls,mockCatalogCalls:catalogCalls,lostStartRecovered:true,reloadResumed:true,purchasePersisted:true,freshOnboarding:true,externalRequests:0},null,2));
+  }
  }
  if(isolated){
   // Both branches already opened Settings.

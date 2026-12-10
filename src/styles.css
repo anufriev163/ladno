@@ -861,3 +861,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .recipe-pager .secondary{min-height:44px;min-width:0;padding:8px 10px}
 .recipe-pager [data-direction="previous"]{grid-column:1}
 .recipe-pager [data-direction="next"]{grid-column:2}
+
+.setup-options{margin-top:16px}
+.setup-options[open] h2{margin:18px 0 8px}
+.job-actions .link{display:block;width:100%;text-align:left}

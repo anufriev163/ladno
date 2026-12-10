@@ -212,7 +212,7 @@ try{
    await regenDialog;
    await heading('Сколько хотите потратить?');
    const retryAlert=page.locator('.week-submit-error');
-   await retryAlert.getByText('Меню пока не готово').waitFor();
+   await retryAlert.waitFor();
    assert.match(await retryAlert.innerText(),/Не удалось подключиться к серверу ИИ/i);
    assert.equal(await retryAlert.evaluate(el=>document.activeElement===el),true);
    assert.equal(await page.locator('#budget-amount').inputValue(),'3200');

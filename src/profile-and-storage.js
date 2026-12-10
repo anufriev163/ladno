@@ -25,8 +25,8 @@ if(!s.profileFlowV1){s.profileComplete=!!s.plan.length||s.view!=='quiz';s.weekly
 s.profileComplete=!!s.profileComplete;s.weeklySetup=!!s.weeklySetup;s.healthRestriction=['Нет','Есть рекомендации врача','Не уверен'].includes(s.healthRestriction)?s.healthRestriction:'Нет';
 s.preferenceDraft=Object.fromEntries(['likes','dislikes','weekLikes','weekDislikes'].map(k=>[k,typeof s.preferenceDraft?.[k]==='string'?s.preferenceDraft[k].slice(0,70):'']));
 s.weeklyTasteSkipped=s.weeklyTasteSkipped===true;
-const quizSteps=()=>s.weeklySetup?(s.weeklyTasteSkipped?[3,14]:[3,12,13,14]):s.editingQuiz?[2,7,8,9,6,10,11,5,1]:[2,7,9,6,5,1];
-const quizStep=n=>n===0?0:s.weeklySetup&&n===9?9:quizSteps().includes(n)?n:quizSteps()[0];s.step=quizStep(s.step);
+const quizSteps=()=>s.weeklySetup?(s.weeklyTasteSkipped?[3,14]:[3,12,13,14]):s.editingQuiz?[2,7,8,9,6,10,11,5,1]:[2,7,9,1];
+const quizStep=n=>n===0?0:s.weeklySetup&&n===9?9:quizSteps().includes(n)?n:quizSteps()[0];s.step=quizStep(!s.weeklySetup&&!s.editingQuiz&&[5,6].includes(s.step)?1:s.step);
 const quizIndex=()=>s.weeklySetup&&s.step===9?quizSteps().length:quizSteps().indexOf(s.step)+1;
 const nextStep=()=>{const steps=quizSteps();return steps[quizIndex()]??steps[steps.length-1]};
 const previousStep=()=>quizSteps()[quizIndex()-2]??0;

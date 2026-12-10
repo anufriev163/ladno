@@ -29,8 +29,8 @@ try{
  const milk=page.locator('[data-key="allergies"][data-val="Молоко"]');
  await milk.click();await page.reload({waitUntil:'domcontentloaded'});
  assert.equal(await milk.getAttribute('aria-pressed'),'true');
- await next();await next();await heading('Какая техника есть дома?');
- await next();await page.locator('[data-key="storeChoices"][data-val="Пятёрочка"]').click();await next();
+ await next();await heading('Где покупаете продукты?');
+ await page.locator('[data-key="storeChoices"][data-val="Пятёрочка"]').click();await next();
  await heading('На какие дни готовим?');await next();await next();await next();
  await heading('Сколько хотите потратить?');
  assert.deepEqual(errors,[]);
