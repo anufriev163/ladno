@@ -19,7 +19,7 @@ function renderMenuConflict(){
  syncViewport();
 }
 function render(){if(!menuIsCurrent()){renderMenuConflict();return}syncCustomProducts();syncCustomGuards();normalizeRecipeRoute();const oldFocus=focusKey(document.activeElement),route=s.view+'|'+(s.view==='quiz'?s.step:'')+'|'+(s.view==='recipe'?detail:'')+'|'+(aiBusy?'busy':generationError&&['plan','shopping'].includes(s.view)?'error':'ready');const opening=s.view==='extras'&&extraForm;
- if(opening&&!sheetWasOpen)sheetOpener=oldFocus;renderContent();updateUndoMark();
+ if(opening&&!sheetWasOpen)sheetOpener=oldFocus;renderContent();updateUndoMark();void updateOfflineReadiness();
  if(!app.querySelector)return;
  syncStorageNotice();
  syncConnectionNotice();
@@ -147,9 +147,32 @@ app.addEventListener('change',e=>{if(e.target.id==='local-price-id'){priceEditor
 
 app.addEventListener('change',e=>{if(e.target.id==='backup-import'){const file=e.target.files?.[0];e.target.value='';void importLocalData(file)}});
 
-// No offline worker on the private staging app or app origins shared by other builds.
-if(typeof location!=='undefined'&&typeof navigator!=='undefined'&&navigator.serviceWorker&&
- ['anufriev163.github.io','127.0.0.1'].includes(location.hostname)&&
- ['/ladno/','/ladno/index.html'].includes(location.pathname)){
- void navigator.serviceWorker.register('./offline.js',{scope:'./'}).catch(()=>{});
+// Only claim readiness after the exact worker controls the page and its cache exists.
+function offlineWorkerUrl(){
+ if(typeof location==='undefined'||typeof navigator==='undefined'||!navigator.serviceWorker||
+  !['anufriev163.github.io','127.0.0.1'].includes(location.hostname)||
+  !['/ladno/','/ladno/index.html'].includes(location.pathname))return null;
+ return new URL('./offline.js',location.href);
+}
+async function updateOfflineReadiness(){
+ const badge=app.querySelector?.('[data-offline-readiness]'),worker=offlineWorkerUrl();
+ if(!badge||!worker||typeof caches==='undefined')return;
+ let ready=false;
+ if(navigator.serviceWorker.controller?.scriptURL===worker.href){
+  try{ready=!!(await caches.match(new URL('./',worker).href,{cacheName:'nalegke-pages-shell-v1'}))}catch{}
+ }
+ if(!badge.isConnected)return;
+ badge.hidden=false;
+ const message=ready?'Список доступен без интернета':'Офлайн-копия пока не готова';
+ if(badge.textContent!==message)badge.textContent=message;
+}
+{
+ const worker=offlineWorkerUrl();
+ if(worker){
+  navigator.serviceWorker.addEventListener('controllerchange',updateOfflineReadiness);
+  window.addEventListener('pageshow',updateOfflineReadiness);
+  window.addEventListener('online',updateOfflineReadiness);
+  window.addEventListener('offline',updateOfflineReadiness);
+  void navigator.serviceWorker.register(worker.href,{scope:'./'}).then(updateOfflineReadiness,updateOfflineReadiness);
+ }
 }

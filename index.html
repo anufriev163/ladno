@@ -848,6 +848,8 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .shopping-undo{position:fixed;z-index:11;bottom:calc(var(--bar-height) + 10px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:min(calc(100% - 24px),420px);display:flex;align-items:center;gap:8px;padding:4px 8px 4px 12px;border:1px solid #d2dfc1;border-radius:14px;background:#fff;box-shadow:0 6px 26px #17231826;color:#293d18}
 .shopping-undo span{flex:1;min-width:0;font-size:.8125rem;overflow-wrap:anywhere}
 .shopping-undo button{min-height:44px;min-width:44px;padding:4px;font-size:.8125rem;font-weight:700;color:inherit}
+
+.offline-readiness{margin:4px 0 0;color:#516841}
 </style></head><body><div id="app"></div><script>
 'use strict';
 const days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'], fullDays=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
@@ -2286,7 +2288,7 @@ function shopping(){
  const shownCost=shoppingCostView(b);
  const budgetText=(overBudget?(unpriced?'По известным ценам выше бюджета на ':'Выше бюджета на ')+money(cost-s.budget):unpriced?'Не все цены известны':'Остаток бюджета ≈ '+money(s.budget-cost)).replace(/ (?=₽)/g,'\u00a0');
  const sources='<details class="info-details"><summary>Источники цен</summary><p>'+coverage+'% расчётной суммы · '+referenced+' из '+b.length+' позиций имеют ценовой ориентир из каталога пятёрочки за последние 7 дней. '+(stale?stale+' позиций — более старые ориентиры. ':'')+'Свои цены: '+manual+' из '+b.length+'. '+(expired?expired+' своих цен устарели и заменены справочными. ':'')+'Остальные позиции — оценки или неизвестные цены. Регион, наличие и цена на кассе автоматически не проверены.</p></details>';
- app.innerHTML=head(false)+'<main class="tab-content shopping-page"><div class="shopping-heading"><h1>Покупки</h1></div>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small data-shopping-cost-label>'+shownCost.label+'</small><div class="amount" data-shopping-cost>'+shownCost.amount+'</div></div><button type="button" class="shopping-budget-row" data-act="budget-edit" aria-description="Изменить сумму"><span>Бюджет меню</span><b>'+money(s.budget)+' <span class="budget-chevron" aria-hidden="true">›</span></b></button><p class="budget-note '+(overBudget?'is-over-budget':'')+'"><span data-shopping-budget-context>'+shownCost.note+'</span>'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p>'+'</div><section class="shopping-items" aria-label="Продукты">'+
+ app.innerHTML=head(false)+'<main class="tab-content shopping-page"><div class="shopping-heading"><h1>Покупки</h1><p class="offline-readiness small-note" data-offline-readiness role="status" hidden></p></div>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small data-shopping-cost-label>'+shownCost.label+'</small><div class="amount" data-shopping-cost>'+shownCost.amount+'</div></div><button type="button" class="shopping-budget-row" data-act="budget-edit" aria-description="Изменить сумму"><span>Бюджет меню</span><b>'+money(s.budget)+' <span class="budget-chevron" aria-hidden="true">›</span></b></button><p class="budget-note '+(overBudget?'is-over-budget':'')+'"><span data-shopping-budget-context>'+shownCost.note+'</span>'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p>'+'</div><section class="shopping-items" aria-label="Продукты">'+
  ((s.allergies.length||s.customAllergies.length)?'<p class="small-note allergy-shopping-note" role="note">Проверьте состав и следы аллергенов на каждой упаковке.</p>':'')+'<div class="section-heading checklist-heading"><div><h2>Продукты</h2><span class="check-count" role="status">'+done+' из '+b.length+' куплено</span></div><button type="button" class="secondary copy-button" data-act="copy" aria-label="'+shoppingCopyLabel()+'"'+(!b.length||showOnlyUnbought&&done===b.length?' disabled':'')+'>Копировать</button></div><div class="shopping-progress"><progress value="'+done+'" max="'+Math.max(1,b.length)+'" aria-label="Куплено продуктов"></progress><span>'+progress+'%</span></div>'+
  '<div class="shopping-filter" role="group" aria-label="Что показать"><button type="button" class="secondary" data-act="shopping-filter" data-val="all" aria-pressed="'+!showOnlyUnbought+'">Все продукты</button><button type="button" class="secondary" data-act="shopping-filter" data-val="remaining" aria-pressed="'+showOnlyUnbought+'">Осталось купить</button></div>'+
  '<p class="notice shopping-empty" role="status"'+(b.length&&(!showOnlyUnbought||done!==b.length)?' hidden':'')+'>'+(b.length?'Всё куплено. Чтобы изменить отметку, откройте «Все продукты».':'Покупать ничего не нужно.')+'</p>'+
@@ -2397,7 +2399,7 @@ function renderMenuConflict(){
  syncViewport();
 }
 function render(){if(!menuIsCurrent()){renderMenuConflict();return}syncCustomProducts();syncCustomGuards();normalizeRecipeRoute();const oldFocus=focusKey(document.activeElement),route=s.view+'|'+(s.view==='quiz'?s.step:'')+'|'+(s.view==='recipe'?detail:'')+'|'+(aiBusy?'busy':generationError&&['plan','shopping'].includes(s.view)?'error':'ready');const opening=s.view==='extras'&&extraForm;
- if(opening&&!sheetWasOpen)sheetOpener=oldFocus;renderContent();updateUndoMark();
+ if(opening&&!sheetWasOpen)sheetOpener=oldFocus;renderContent();updateUndoMark();void updateOfflineReadiness();
  if(!app.querySelector)return;
  syncStorageNotice();
  syncConnectionNotice();
@@ -2525,10 +2527,33 @@ app.addEventListener('change',e=>{if(e.target.id==='local-price-id'){priceEditor
 
 app.addEventListener('change',e=>{if(e.target.id==='backup-import'){const file=e.target.files?.[0];e.target.value='';void importLocalData(file)}});
 
-// No offline worker on the private staging app or app origins shared by other builds.
-if(typeof location!=='undefined'&&typeof navigator!=='undefined'&&navigator.serviceWorker&&
- ['anufriev163.github.io','127.0.0.1'].includes(location.hostname)&&
- ['/ladno/','/ladno/index.html'].includes(location.pathname)){
- void navigator.serviceWorker.register('./offline.js',{scope:'./'}).catch(()=>{});
+// Only claim readiness after the exact worker controls the page and its cache exists.
+function offlineWorkerUrl(){
+ if(typeof location==='undefined'||typeof navigator==='undefined'||!navigator.serviceWorker||
+  !['anufriev163.github.io','127.0.0.1'].includes(location.hostname)||
+  !['/ladno/','/ladno/index.html'].includes(location.pathname))return null;
+ return new URL('./offline.js',location.href);
+}
+async function updateOfflineReadiness(){
+ const badge=app.querySelector?.('[data-offline-readiness]'),worker=offlineWorkerUrl();
+ if(!badge||!worker||typeof caches==='undefined')return;
+ let ready=false;
+ if(navigator.serviceWorker.controller?.scriptURL===worker.href){
+  try{ready=!!(await caches.match(new URL('./',worker).href,{cacheName:'nalegke-pages-shell-v1'}))}catch{}
+ }
+ if(!badge.isConnected)return;
+ badge.hidden=false;
+ const message=ready?'Список доступен без интернета':'Офлайн-копия пока не готова';
+ if(badge.textContent!==message)badge.textContent=message;
+}
+{
+ const worker=offlineWorkerUrl();
+ if(worker){
+  navigator.serviceWorker.addEventListener('controllerchange',updateOfflineReadiness);
+  window.addEventListener('pageshow',updateOfflineReadiness);
+  window.addEventListener('online',updateOfflineReadiness);
+  window.addEventListener('offline',updateOfflineReadiness);
+  void navigator.serviceWorker.register(worker.href,{scope:'./'}).then(updateOfflineReadiness,updateOfflineReadiness);
+ }
 }
 </script></body></html>
