@@ -1,6 +1,11 @@
 const STAGING_ORIGIN='';
 const STAGING_PAUSED_MESSAGE='ИИ-подбор на закрытом стенде выключен. Ответы анкеты сохранены.';
 const STAGING_LOGIN_MESSAGE='Срок действия входа истёк. Введите код беты снова. Анкета сохранилась.';
+function stagingAccessError(code){
+ if(code==='BETA_INVITE_REQUIRED')return STAGING_LOGIN_MESSAGE;
+ if(code==='STAGING_OWNER_ONLY'||code==='PILOT_OWNER_ONLY')return 'ИИ-подбор доступен только с кодом владельца беты. Анкета сохранилась.';
+ return null;
+}
 const CLOUD_API='https://ladno.anufrievdenis1996-4f6.workers.dev';
 const PUBLIC_PRICE_URL='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json';
 const onStaging=!!STAGING_ORIGIN&&location.origin===STAGING_ORIGIN;
@@ -124,7 +129,7 @@ async function menuSession(capability,signal){
  if(sessionCache?.base===capability.base&&sessionCache.expires>Date.now()+120000)return sessionCache.token;
  const token=await challengeToken(capability.turnstileSiteKey,signal);
  const response=await timedFetch(capability.base+'/api/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},15000,signal);
- const data=await response.json();if(!response.ok||typeof data?.session!=='string'||!Number.isFinite(data.expiresIn))throw Error('Не удалось подтвердить проверку безопасности. Попробуйте ещё раз.');
+ const data=await response.json();if(!response.ok&&stagingAccessError(data?.code))throw Error(stagingAccessError(data.code));if(!response.ok||typeof data?.session!=='string'||!Number.isFinite(data.expiresIn))throw Error('Не удалось подтвердить проверку безопасности. Попробуйте ещё раз.');
  sessionCache={base:capability.base,token:data.session,expires:Date.now()+Math.min(1800,data.expiresIn)*1000};return sessionCache.token;
 }
 function waitForRetry(ms,signal){return new Promise((resolve,reject)=>{if(signal?.aborted){reject(Error('Генерация отменена.'));return}const abort=()=>{clearTimeout(timer);reject(Error('Генерация отменена.'))};const timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve()},ms);signal?.addEventListener('abort',abort,{once:true})})}
@@ -141,7 +146,7 @@ async function requestAI(correction='',timeout=100000,signal,capability,prepared
   if(err?.code==='BUSY'&&busyRetries++<3){await waitForRetry(Math.min(10000,Math.max(1000,(err.retryAfter||5)*1000)),signal);continue}
   break;
  }
- if(!resp.ok){const err=await resp.json();const messages={BUSY:'Сервис занят. Подбор можно продолжить чуть позже.',VERIFY_REQUIRED:'Требуется проверка безопасности.',VERIFY_UNAVAILABLE:'Проверка безопасности временно недоступна.',NOT_CONFIGURED:'Сервер ИИ не настроен (ключ или хранилище лимитов).',QUOTA_UNAVAILABLE:'Сервер не смог проверить лимит запросов (Cloudflare).',PROVIDER_AUTH:'AnyModel отклонил ключ API.',PROVIDER_BALANCE:'Недостаточно средств на балансе AnyModel.',PROVIDER_LIMIT:'AnyModel ограничил число запросов. Попробуйте позже.',MODEL_UNAVAILABLE:'Модель ИИ временно недоступна.',PROVIDER_HTTP:'AnyModel вернул ошибку '+(err?.upstreamStatus||''),TIMEOUT:'ИИ не успел ответить. Попробуйте ещё раз.',PROVIDER_NETWORK:'Cloudflare не смог связаться с AnyModel.',MODEL_EMPTY:'Некорректный пустой ответ ИИ.',MODEL_JSON:'Некорректный формат ответа ИИ.',MODEL_PLAN:'Некорректный план ИИ: не прошла проверка меню.',RATE_LIMIT:'Пауза между запросами. Продолжите подбор примерно через '+Math.max(1,Math.ceil((err?.retryAfter||60)/60))+' мин.',DAILY_LIMIT:'Дневной лимит сервиса исчерпан. Подбор можно повторить завтра.'};const error=new Error(messages[err?.code]||(resp.status===400?'Сервер не принял параметры меню (400).':resp.status===422?'Некорректный ответ ИИ: не прошла проверка меню.':resp.status===429?'Лимит запросов к ИИ достигнут.':'Ошибка сервера ИИ ('+resp.status+').'));error.code=err?.code||('HTTP_'+resp.status);error.status=resp.status;error.reason=err?.reason;error.ingredient=typeof err?.ingredient==='string'&&/^[a-z][a-z0-9_]{0,30}$/.test(err.ingredient)?err.ingredient:null;error.max=Number.isSafeInteger(err?.max)?err.max:null;throw error}
+ if(!resp.ok){const err=await resp.json();const messages={BUSY:'Сервис занят. Подбор можно продолжить чуть позже.',VERIFY_REQUIRED:'Требуется проверка безопасности.',VERIFY_UNAVAILABLE:'Проверка безопасности временно недоступна.',NOT_CONFIGURED:'Сервер ИИ не настроен (ключ или хранилище лимитов).',QUOTA_UNAVAILABLE:'Сервер не смог проверить лимит запросов (Cloudflare).',PROVIDER_AUTH:'AnyModel отклонил ключ API.',PROVIDER_BALANCE:'Недостаточно средств на балансе AnyModel.',PROVIDER_LIMIT:'AnyModel ограничил число запросов. Попробуйте позже.',MODEL_UNAVAILABLE:'Модель ИИ временно недоступна.',PROVIDER_HTTP:'AnyModel вернул ошибку '+(err?.upstreamStatus||''),TIMEOUT:'ИИ не успел ответить. Попробуйте ещё раз.',PROVIDER_NETWORK:'Cloudflare не смог связаться с AnyModel.',MODEL_EMPTY:'Некорректный пустой ответ ИИ.',MODEL_JSON:'Некорректный формат ответа ИИ.',MODEL_PLAN:'Некорректный план ИИ: не прошла проверка меню.',RATE_LIMIT:'Пауза между запросами. Продолжите подбор примерно через '+Math.max(1,Math.ceil((err?.retryAfter||60)/60))+' мин.',DAILY_LIMIT:'Дневной лимит сервиса исчерпан. Подбор можно повторить завтра.'};const error=new Error(stagingAccessError(err?.code)||messages[err?.code]||(resp.status===400?'Сервер не принял параметры меню (400).':resp.status===422?'Некорректный ответ ИИ: не прошла проверка меню.':resp.status===429?'Лимит запросов к ИИ достигнут.':'Ошибка сервера ИИ ('+resp.status+').'));error.code=err?.code||('HTTP_'+resp.status);error.status=resp.status;error.reason=err?.reason;error.ingredient=typeof err?.ingredient==='string'&&/^[a-z][a-z0-9_]{0,30}$/.test(err.ingredient)?err.ingredient:null;error.max=Number.isSafeInteger(err?.max)?err.max:null;throw error}
  const data=await resp.json();const answer=data?.content;
  if(typeof answer!=='string')throw Error('Не удалось составить меню.');
  let raw;try{raw=JSON.parse(answer.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{throw Error('ИИ вернул ответ не в формате JSON.')}
@@ -322,7 +327,7 @@ async function durableRequest(ref,action,payload,capability,signal){
  const session=['start','retry'].includes(action)?await menuSession(capability,signal):'';
  const r=await timedFetch(ref.base+'/api/jobs/'+action,{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Menu-Session':session}:{})},body:JSON.stringify({token:ref.token,...(payload?{payload}:{})}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},20000,signal);
  const data=await r.json();
- if(!r.ok){const error=Error(({JOB_ALREADY_ACTIVE:'На этой сети уже выполняется другой подбор. Продолжите его или отмените перед новым запуском.',JOB_START_LIMIT:'Достигнут лимит новых подборов на сегодня.',PILOT_ALREADY_USED:'Пробный недельный подбор уже запускали. Новый запуск закрыт.',PILOT_WEEK_ONLY:'Для прогона выберите все семь дней, завтраки, обеды и ужины.',PILOT_OWNER_ONLY:'Живой подбор пока открыт только для владельца стенда.',JOB_CANCELLED:'Предыдущий подбор был отменён. Начните новый.',JOB_RETRY_UNAVAILABLE:'Повторный подбор недоступен. Отмените задачу и измените параметры.',VERIFY_REQUIRED:'Требуется повторная проверка безопасности.',JOB_NOT_FOUND:'Серверная задача не найдена. Возможно, изменилось подключение или срок хранения истёк.',JOB_UNAVAILABLE:'Серверная очередь временно недоступна.',INVALID_PROFILE:'Сервер не принял параметры меню.'})[data?.code]||'Не удалось получить состояние серверной задачи.');error.code=data?.code||'JOB_HTTP';error.status=r.status;throw error}
+ if(!r.ok){const error=Error(stagingAccessError(data?.code)||({JOB_ALREADY_ACTIVE:'На этой сети уже выполняется другой подбор. Продолжите его или отмените перед новым запуском.',JOB_START_LIMIT:'Достигнут лимит новых подборов на сегодня.',PILOT_ALREADY_USED:'Пробный недельный подбор уже запускали. Новый запуск закрыт.',PILOT_WEEK_ONLY:'Для прогона выберите все семь дней, завтраки, обеды и ужины.',PILOT_OWNER_ONLY:'Живой подбор пока открыт только для владельца стенда.',JOB_CANCELLED:'Предыдущий подбор был отменён. Начните новый.',JOB_RETRY_UNAVAILABLE:'Повторный подбор недоступен. Отмените задачу и измените параметры.',VERIFY_REQUIRED:'Требуется повторная проверка безопасности.',JOB_NOT_FOUND:'Серверная задача не найдена. Возможно, изменилось подключение или срок хранения истёк.',JOB_UNAVAILABLE:'Серверная очередь временно недоступна.',INVALID_PROFILE:'Сервер не принял параметры меню.'})[data?.code]||'Не удалось получить состояние серверной задачи.');error.code=data?.code||'JOB_HTTP';error.status=r.status;throw error}
  return data;
 }
 async function cancelServerJob(){
@@ -349,9 +354,31 @@ function decodeJobPreview(state,payload){
   return result.cost<=payload.profile.budget?{...result,days,total:state.total}:null;
  }catch{return null}
 }
+function jobFailureMessage(state){
+ const reason=state.failureReason||state.code;
+ const reasons={
+  PLAN_SHAPE:'ИИ вернул не все приёмы пищи.', SLOT_MAPPING:'ИИ перепутал приёмы пищи.', DUPLICATE_SLOT:'ИИ повторил один из приёмов пищи.',
+  RECIPE_FIELDS:'ИИ вернул неполные данные рецепта.', INGREDIENT_UNAVAILABLE:'ИИ предложил продукт, которого нет в списке разрешённых.',
+  INGREDIENT_QUANTITY:'ИИ указал неподходящее количество продукта.', DAILY_QUANTITY:'Не прошла проверка количества продуктов на день.',
+  PERIOD_QUANTITY:'Не прошла проверка количества продуктов на неделю.', UNKNOWN_PRICE:'Не удалось проверить стоимость необходимых продуктов.',
+  RECIPE_STEPS:'Не прошла проверка шагов приготовления.', MISSING_HEAT:'Не прошла проверка тепловой обработки.',
+  PORTION:'Не прошла проверка размера порций.', RECIPE_COMPOSITION:'Не прошла проверка состава блюда.', DIVERSITY:'Не удалось подобрать подходящее разнообразие блюд.',
+  BUDGET:'Предложенные блюда выходят за бюджет.', MODEL_PLAN:'Ответ ИИ не прошёл проверку меню.',
+  MODEL_TRUNCATED:'Модель не успела дописать ответ целиком.', MODEL_EMPTY:'Модель вернула пустой ответ.', MODEL_JSON:'Модель вернула ответ не в ожидаемом формате.',
+  PROVIDER_NETWORK:'Сервер не смог связаться с AnyModel.', PROVIDER_AUTH:'AnyModel отклонил подключение.', PROVIDER_BALANCE:'AnyModel сообщил о недостаточном балансе.',
+  PROVIDER_LIMIT:'AnyModel ограничил число запросов.', PROVIDER_HTTP:'AnyModel вернул ошибку.', PROVIDER_RESPONSE:'Не удалось прочитать ответ AnyModel.',
+  TIMEOUT:'Ответ ИИ не пришёл вовремя.', NO_INGREDIENTS:'Не осталось подходящих продуктов в пределах ограничений.'
+ };
+ const detail=Object.hasOwn(reasons,reason)?reasons[reason]:'';
+ let message=state.code==='PILOT_CALL_LIMIT'?'Достигнут лимит запросов пробного подбора. Новый запуск закрыт.':'Подбор остановлен.';
+ if(detail)message+=' '+detail;
+ if(state.done>0)message+=' Готовые дни сохранены.';
+ if(state.canRetry)message+=state.done>0?' Можно доготовить оставшиеся дни.':' Можно повторить попытку.';
+ return message;
+}
 function recordJobProgress(ref,state,capability,payload,profileKey){
  Object.assign(ref,{confirmed:true,status:state.status,done:state.done,total:state.total,retryAt:state.retryAt||0,
-  canRetry:state.canRetry===true&&!capability.paused,paused:!!capability.paused,code:state.code||'',pausedAfter:state.pausedAfter||''});
+  canRetry:state.canRetry===true&&!capability.paused,paused:!!capability.paused,code:state.code||'',pausedAfter:state.pausedAfter||'',failureReason:state.failureReason||''});
  try{storeServerJob()}catch{}
  if(state.partial||capability.paused&&state.status==='done'){
   const preview=decodeJobPreview(state,payload);
@@ -397,9 +424,8 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
    return {...result,serverJobRef:ref};
   }
   if(state.status==='failed'){
-   if(state.code==='PILOT_CALL_LIMIT')throw Error('Пробный подбор остановлен: исчерпан лимит обращений к ИИ. Новый запуск закрыт.');
    if(state.code==='STAGING_PAUSED'&&!state.canRetry)throw Error(STAGING_PAUSED_MESSAGE);
-   throw Error(state.code==='NO_INGREDIENTS'?'Не осталось подходящих продуктов в пределах ограничений. Отмените подбор и измените анкету.':state.canRetry?'Подбор остановлен. Уже проверенные дни сохранены. Нажмите «доготовить оставшиеся дни», чтобы продолжить.':'Не удалось завершить подбор. Отмените задачу, проверьте параметры и начните заново.');
+   throw Error(jobFailureMessage(state));
   }
   if(!['queued','running','waiting'].includes(state.status))throw Error('Некорректное состояние серверной задачи.');
   if((state.status==='waiting'&&state.retryAt>Date.now()+30000)||Date.now()-started>240000){

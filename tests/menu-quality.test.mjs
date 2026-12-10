@@ -104,7 +104,7 @@ test('unused recipes cannot satisfy the scheduled menu or its animal variety che
  assert.equal(validateGenerated(raw,data,code=>{reason=code;return null}),null);
  assert.equal(reason,'PLAN_SHAPE');
  const empty={recipes:[],plan:[],note:''};
- assert.throws(()=>mergeJobPart(data,empty,raw,{payload:data,needAnimal:true}),/MODEL_PLAN/);
+ assert.throws(()=>mergeJobPart(data,empty,raw,{payload:data,needAnimal:true}),/PLAN_SHAPE/);
  assert.throws(()=>mergeJobPart(data,empty,{...raw,recipes:[rice]},{payload:data,needAnimal:true}),/DIVERSITY/);
  const scheduled={recipes:[chicken],plan:raw.plan};
  assert.ok(mergeJobPart(data,empty,scheduled,{payload:data,needAnimal:true}));

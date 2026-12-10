@@ -313,6 +313,7 @@ try{
   if(recover){
    const retry=page.locator('[data-act="retry-server-job"]');
    await retry.waitFor({timeout:60000});
+   await page.getByText(/AnyModel вернул ошибку/).filter({visible:true}).first().waitFor();
    await page.locator('nav [data-val="plan"]').click();
    const preview=page.getByRole('region',{name:'Готовые дни меню'});
    await preview.getByRole('heading',{name:'Готово 5 из 7 дней'}).waitFor();

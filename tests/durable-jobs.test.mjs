@@ -331,3 +331,42 @@ test('paused owner pilot can read five validated days without arming another pro
  assert.deepEqual(complete.result.plan.slice(0,15),expected.plan);
  assert.equal((await storage.get('job')).calls,reserved.calls+2);
 });
+
+test('weekly job repairs a rejected model response without restarting the week',async t=>{
+ const storage=memory(),job=new MenuJob({storage},envWithQuota()),attempts=[];
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{
+  const req=JSON.parse(options.body),input=JSON.parse(req.messages[1].content);
+  attempts.push({day:input.profile.days[0],correction:input.correction});
+  const day=recipes();
+  if(attempts.length===1)day[0].ingredients={oats:225};
+  return Response.json({choices:[{message:{content:JSON.stringify({recipes:day})}}]});
+ });
+ assert.equal((await jobCall(job,'start',{payload:jobInput(fixture())})).status,202);
+ for(let i=0;i<8;i++)await tick(job,storage);
+ const state=await (await jobCall(job,'status')).json();
+ assert.equal(state.status,'done');
+ assert.equal(state.result.plan.length,21);
+ assert.deepEqual(attempts.map(x=>x.day),[0,0,1,2,3,4,5,6]);
+ assert.match(attempts[1].correction,/maxPerMeal.*Ключ: oats\. Максимум: 110\./);
+ assert.doesNotMatch(attempts[2].correction,/Ключ: oats/);
+});
+
+test('owner status retains the fixed reason after rejection and does not leak model output',async t=>{
+ const storage=memory(),env=envWithQuota(),attempts=[];
+ const job=new MenuJob({storage},env);
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{
+  attempts.push(JSON.parse(JSON.parse(options.body).messages[1].content).correction);
+  const day=recipes();day[0].ingredients={not_a_real_food:88};
+  return Response.json({choices:[{message:{content:JSON.stringify({recipes:day,note:'PRIVATE_MODEL_TEXT'})}}]});
+ });
+ await jobCall(job,'start',{payload:jobInput(fixture())});
+ for(let i=0;i<3;i++)await tick(job,storage);
+ const state=await (await jobCall(new MenuJob({storage},env),'status')).json();
+ assert.equal(state.status,'failed');
+ assert.equal(state.code,'GENERATION_FAILED');
+ assert.equal(state.failureReason,'INGREDIENT_UNAVAILABLE');
+ assert.equal(state.done,0);
+ assert.equal(state.canRetry,true);
+ assert.match(attempts[1],/только ключи из текущего catalog/);
+ assert.doesNotMatch(attempts[1]+JSON.stringify(state),/not_a_real_food|PRIVATE_MODEL_TEXT/);
+});
