@@ -1,5 +1,9 @@
+// Older mobile WebKit can load the app without these newer built-ins.
+if(typeof Object.hasOwn!=='function'){
+ Object.defineProperty(Object,'hasOwn',{value:(obj,key)=>Object.prototype.hasOwnProperty.call(obj,key),writable:true,configurable:true});
+}
 const stores=['Пятёрочка','Магнит','Чижик','Дикси','Перекрёсток','Лента','Ашан','ВкусВилл','Светофор','Верный','Монетка','Другой'];
-const defaults={step:0,store:'',adults:1,children:0,meals:['Завтрак','Обед','Ужин'],days:[0,1,2,3,4,5,6],equipment:['Плита'],diet:'Без ограничений',style:'Разнообразие',calories:'Без подсчётов',allergies:[],dislikes:[],budget:4500,plan:[],checked:[],view:'quiz',search:''};const initialMenuState=storedMenuState();let s={...structuredClone(defaults),...initialMenuState,search:''};
+const defaults={step:0,store:'',adults:1,children:0,meals:['Завтрак','Обед','Ужин'],days:[0,1,2,3,4,5,6],equipment:['Плита'],diet:'Без ограничений',style:'Разнообразие',calories:'Без подсчётов',allergies:[],dislikes:[],budget:4500,plan:[],checked:[],view:'quiz',search:''};const initialMenuState=storedMenuState();let s={...JSON.parse(JSON.stringify(defaults)),...initialMenuState,search:''};
 if(!s.quizV2){s.step=0;s.view='quiz';s.quizV2=true}
 s.storeChoices=Array.isArray(s.storeChoices)?s.storeChoices.filter(x=>stores.includes(x)):(stores.includes(s.store)?[s.store]:[]);
 s.store=s.storeChoices[0]||'';
@@ -8,7 +12,7 @@ if(s.weeklyBackup)delete s.weeklyBackup.pantry;
 const weekTasteOptions=['Солёное','Сладкое','Острое','Жареное','Запечённое','Лёгкое и сбалансированное'];
 for(const k of ['tasteWant','tasteAvoid'])s[k]=Array.isArray(s[k])?weekTasteOptions.filter(x=>s[k].includes(x)):[];
 s.tasteAvoid=s.tasteAvoid.filter(x=>!s.tasteWant.includes(x));
-for(const k of ['meals','days','equipment','allergies','dislikes','plan','checked'])if(!Array.isArray(s[k]))s[k]=structuredClone(defaults[k]);
+for(const k of ['meals','days','equipment','allergies','dislikes','plan','checked'])if(!Array.isArray(s[k]))s[k]=defaults[k].slice();
 s.days=[...new Set(s.days.filter(n=>Number.isInteger(n)&&n>=0&&n<=6))];s.meals=[...new Set(s.meals.filter(m=>['Завтрак','Обед','Ужин','Перекусы'].includes(m)))];s.adults=Math.max(0,Math.min(20,Math.floor(Number(s.adults)||0)));s.children=Math.max(0,Math.min(20,Math.floor(Number(s.children)||0)));s.budget=Math.max(0,Math.min(20000,Math.round(Number.isFinite(Number(s.budget))?Number(s.budget):4500)));s.step=Math.max(0,Math.min(14,Math.floor(Number(s.step)||0)));if(s.view==='extras'&&!['quiz','shopping','plan','settings'].includes(s.extrasReturn))s.extrasReturn=s.plan.length?'shopping':'quiz';// Recipe routes are restored and validated after the recipe catalog has loaded.
 
 s.likes=Array.isArray(s.likes)?s.likes:[];
@@ -23,7 +27,7 @@ s.preferenceDraft=Object.fromEntries(['likes','dislikes','weekLikes','weekDislik
 const quizSteps=()=>s.weeklySetup?[3,12,13,14]:s.editingQuiz?[2,7,8,9,6,10,11,5,1]:[2,7,9,6,5,1];
 const quizStep=n=>n===0?0:s.weeklySetup&&n===9?9:quizSteps().includes(n)?n:quizSteps()[0];s.step=quizStep(s.step);
 const quizIndex=()=>s.weeklySetup&&s.step===9?quizSteps().length:quizSteps().indexOf(s.step)+1;
-const nextStep=()=>quizSteps()[quizIndex()]??quizSteps().at(-1);
+const nextStep=()=>{const steps=quizSteps();return steps[quizIndex()]??steps[steps.length-1]};
 const previousStep=()=>quizSteps()[quizIndex()-2]??0;
 const weeklyKeys=['days','meals','budget','tasteWant','tasteAvoid','weekLikes','weekDislikes','weekCustomLikes','weekCustomDislikes'];
 function restoreWeekly(){clearWeeklyResume();if(s.weeklyBackup){for(const k of weeklyKeys)if(Object.hasOwn(s.weeklyBackup,k))s[k]=s.weeklyBackup[k];delete s.weeklyBackup}s.weeklySetup=false;s.preferenceDraft.weekLikes='';s.preferenceDraft.weekDislikes='';syncCustomProducts()}
