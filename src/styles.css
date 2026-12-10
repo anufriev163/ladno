@@ -816,3 +816,11 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
  #app:has(>.quiz-content:not(.welcome-main))>.footer{padding-top:0;background:transparent}
  #app:has(>.quiz-content:not(.welcome-main))>.footer .primary{width:100%;margin:0}
 }
+
+/* A retry belongs to the last step, not to an empty menu screen. */
+.week-submit-error{margin:18px 0 0;padding:14px 16px}
+.week-submit-error p{margin:4px 0 0}
+.week-keep-menu{margin-top:12px}
+.schedule-step .days .chip.on,.schedule-step .wide .choice.on{background:#e8efdf;border-color:#789564;color:#283d1c}
+.schedule-step .wide .choice.multiple.on::after{content:'✓';margin-inline-start:auto;color:#36562c;font-weight:800;flex:none}
+@media (max-width:380px){.schedule-step .days{gap:4px}.schedule-step .days .chip{padding-inline:3px}}
