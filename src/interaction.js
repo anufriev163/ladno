@@ -110,7 +110,9 @@ async function copyShopping(b){
  if(!rows.length)return;
  const {cost,unpriced}=basketSummary(rows);
  const lines=rows.map(x=>(checked.has(x.k)?'✓':'□')+' '+x.name+' — '+qty(x.buy,x.unit)+(x.product?' ('+x.packs+' уп.) '+(x.product.url||''):''));
- const txt=[(remaining?'Осталось купить':'Список покупок')+' · '+storeLabel(),...lines,priceLabel()+' · '+(unpriced?'От ':'')+money(cost)].join('\n');
+ const totalLine=unpriced===rows.length?'Стоимость неизвестна: нет цен ни на одну позицию.':
+  priceLabel()+' · '+(unpriced?'От ':'≈ ')+money(cost)+(unpriced?' · Без цены: '+unpriced:'');
+ const txt=[(remaining?'Осталось купить':'Список покупок')+' · '+storeLabel(),...lines,totalLine].join('\n');
  const state=String((copyShopping.serial=(copyShopping.serial||0)+1));
  b.dataset.copyState=state;
  try{

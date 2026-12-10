@@ -837,3 +837,9 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .generation-open-menu{min-height:44px;margin:12px auto 4px}
 .generation-open-menu[hidden]{display:none}
 .loading [data-act=cancel-generation]{display:block;min-height:44px;margin:0 auto}
+
+/* Keep the shopping filter within reach while scrolling a long list on a phone. */
+@media(max-width:599px) and (min-height:500px){
+ .shopping-filter{position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:2;box-shadow:0 2px 6px #25341715}
+ .shopping-page .grocery-check input,.shopping-page .product-link{scroll-margin-block-start:64px}
+}

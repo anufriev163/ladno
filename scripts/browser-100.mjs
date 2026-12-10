@@ -87,6 +87,24 @@ const tests=[
   await checkbox(p).check();await p.locator('[data-val="remaining"]').click();await act(p,'copy').click();
   const copied=await p.evaluate(()=>window.auditClipboard);assert.match(copied,/^Осталось купить/);assert.doesNotMatch(copied,/овсяные хлопья/i);
  }],
+ ['21','Фильтр доступен после прокрутки списка',{...seed,view:'shopping'},async p=>{
+  const filter=p.locator('.shopping-filter');
+  const st=await filter.evaluate(el=>({sticky:getComputedStyle(el).position==='sticky',expected:matchMedia('(max-width:599px) and (min-height:500px)').matches}));
+  assert.equal(st.sticky,st.expected);
+  if(st.sticky){
+   await filter.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top+160));
+   await p.waitForFunction(()=>window.scrollY>100);
+   const box=await filter.boundingBox();assert.ok(box.y>=0&&box.y<60,JSON.stringify(box));
+   await p.locator('[data-val="remaining"]').click();
+   assert.equal(await p.locator('[data-val="remaining"]').getAttribute('aria-pressed'),'true');
+  }
+ }],
+ ['22','Список без цен не обещает покупки за ноль',{...seed,view:'shopping'},async p=>{
+  await p.evaluate(()=>{basket=()=>[{k:'oats',name:'Овсяные хлопья',buy:500,unit:'г',price:null,cents:null}];});
+  await act(p,'copy').click();
+  const copied=await p.evaluate(()=>window.auditClipboard);
+  assert.match(copied,/Стоимость неизвестна/);assert.doesNotMatch(copied,/0\s*₽/);
+ }],
  ['17','Недоступный ИИ не удаляет прежнее меню',quiz(14),async p=>{
   await act(p,'next').click();await p.locator('.week-submit-error').waitFor();
   await act(p,'old-menu').click();assert.deepEqual((await state(p)).plan,seed.plan);
