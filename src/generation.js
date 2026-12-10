@@ -452,6 +452,7 @@ function updateGenerationProgress(done,total,message){
 }
 async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=false}={}){
  if(aiBusy)return;
+ if(!menuIsCurrent()){renderMenuConflict();return}
  const fromQuiz=s.view==='quiz',tab=fromQuiz?'shopping':s.view==='plan'?'plan':'shopping';
  if(familyIssue()){generationError=familyIssue();if(returnToWeek&&!serverJob){s.weeklySetup=true;s.step=LAST_STEP;s.view='quiz'}else s.view=tab;render();return}if(!portions()||!slots()||!s.storeChoices.length){generationError='заполните количество людей, дни, приёмы пищи и магазины';s.view=tab;render();return}
  generationTab=tab;generationError='';s.error='';
@@ -459,6 +460,7 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  try{
  if(!serverJob)await refreshPublicPrices(controller.signal);if(token!==generationToken)return;
  const capability=await serverCapability(controller.signal);if(token!==generationToken)return;
+ if(!menuIsCurrent()){renderMenuConflict();return}
  if(capability.mode==='staging-login')throw Error(STAGING_LOGIN_MESSAGE);
  const stagePaused=onStaging&&(capability.mode==='staging-paused'||capability.paused);
  // Clear only a confirmed missing job. Never substitute catalog recipes for AI.
@@ -484,8 +486,10 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  if(token!==generationToken)return;if(!compact&&!retried&&result.cost>s.budget&&remaining()>=10000){try{const retry=await requestAI('Собери более экономный вариант строго в пределах '+s.budget+' ₽. Используй доступные ингредиенты, не уменьшай полноценные порции.',Math.min(100000,remaining()),controller.signal,capability);if(retry.cost<result.cost)result=retry}catch{}}
  }
  if(token!==generationToken)return;if(result.cost>s.budget)throw Error('Меню выше бюджета');
+ if(!menuIsCurrent()){renderMenuConflict();return}
+ renewMenuRevision();
  recipes.splice(baseCount);recipes.push(...result.fresh);s.aiRecipes=result.fresh;s.plan=result.plan;delete s.weeklyBackup;s.customProductsSupported=!!capability.customProducts;s.aiRecipes=recipes.slice(builtinCount);s.editingQuiz=false;s.source='ai';s.aiNote=result.note;s.checked=[];s.checkedAmounts={};purchaseBaseline=null;s.error='';
- if(result.serverJobRef){save();try{const stored=JSON.parse(localStorage.getItem('ladno-v1')||'null');if(JSON.stringify(stored?.plan)===JSON.stringify(s.plan)&&JSON.stringify(stored?.aiRecipes)===JSON.stringify(s.aiRecipes))await acknowledgeServerJob(result.serverJobRef)}catch{}}
+ if(result.serverJobRef&&save()){try{const stored=JSON.parse(localStorage.getItem('ladno-v1')||'null');if(JSON.stringify(stored?.plan)===JSON.stringify(s.plan)&&JSON.stringify(stored?.aiRecipes)===JSON.stringify(s.aiRecipes))await acknowledgeServerJob(result.serverJobRef)}catch{}}
  }catch(e){
  if(token!==generationToken)return;generationError=e.message||'не удалось составить меню с ИИ. попробуйте ещё раз.';
  }

@@ -1,5 +1,5 @@
 const stores=['Пятёрочка','Магнит','Чижик','Дикси','Перекрёсток','Лента','Ашан','ВкусВилл','Светофор','Верный','Монетка','Другой'];
-const defaults={step:0,store:'',adults:1,children:0,meals:['Завтрак','Обед','Ужин'],days:[0,1,2,3,4,5,6],equipment:['Плита'],diet:'Без ограничений',style:'Разнообразие',calories:'Без подсчётов',allergies:[],dislikes:[],budget:4500,plan:[],checked:[],view:'quiz',search:''};let s;try{s={...defaults,...JSON.parse(localStorage.getItem('ladno-v1')||'{}'),search:''}}catch{s=structuredClone(defaults)};
+const defaults={step:0,store:'',adults:1,children:0,meals:['Завтрак','Обед','Ужин'],days:[0,1,2,3,4,5,6],equipment:['Плита'],diet:'Без ограничений',style:'Разнообразие',calories:'Без подсчётов',allergies:[],dislikes:[],budget:4500,plan:[],checked:[],view:'quiz',search:''};const initialMenuState=storedMenuState();let s={...structuredClone(defaults),...initialMenuState,search:''};
 if(!s.quizV2){s.step=0;s.view='quiz';s.quizV2=true}
 s.storeChoices=Array.isArray(s.storeChoices)?s.storeChoices.filter(x=>stores.includes(x)):(stores.includes(s.store)?[s.store]:[]);
 s.store=s.storeChoices[0]||'';
@@ -108,9 +108,17 @@ function syncStorageNotice(){
 }
 const app=document.querySelector('#app'), money=n=>Number(n).toLocaleString('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:2})+' ₽', esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),  portions=()=>s.adults+s.childDetails.reduce((n,x)=>n+(Number.isFinite(x.portion)?x.portion:1),0), slots=()=>s.days.length*s.meals.length;
 // Merge per-item changes for the same menu without syncing each tab's current screen.
-let purchaseBaseline=null;
+let purchaseBaseline=null,observedMenuStamp=menuStamp(initialMenuState),staleMenu=false;
 function purchaseScope(state){
- return JSON.stringify([state.plan,state.aiRecipes||[],state.adults,state.childDetails||[]]);
+ return JSON.stringify([state.menuRevision||'',state.plan,state.aiRecipes||[],state.adults,state.childDetails||[]]);
+}
+function menuStamp(state){return state?purchaseScope(state):null}
+function menuIsCurrent(latest=storedMenuState()){
+ if(!staleMenu&&menuStamp(latest)!==observedMenuStamp)staleMenu=true;
+ return !staleMenu;
+}
+function renewMenuRevision(){
+ s.menuRevision=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
 }
 function purchaseMarks(state){
  return new Map((Array.isArray(state.checked)?state.checked:[]).filter(k=>typeof k==='string').map(k=>{
@@ -136,11 +144,15 @@ function mergePurchaseMarks(base,local,remote){
 }
 function save(){
  try{
-  const scope=purchaseScope(s),latest=purchaseBaseline?.scope===scope?storedMenuState():null;
-  if(latest?.checkedAmounts&&purchaseScope(latest)===scope){
+  const latest=storedMenuState();
+  if(!menuIsCurrent(latest))return false;
+  if(!s.menuRevision)renewMenuRevision();
+  const scope=purchaseScope(s);
+  if(purchaseBaseline?.scope===scope&&latest?.checkedAmounts&&purchaseScope(latest)===scope){
    setPurchaseMarks(mergePurchaseMarks(purchaseBaseline.marks,purchaseMarks(s),purchaseMarks(latest)));
   }
   localStorage.setItem('ladno-v1',JSON.stringify(s));
+  observedMenuStamp=scope;
   purchaseBaseline={scope,marks:purchaseMarks(s)};
   setStorageUnsaved(false);return true;
  }catch{setStorageUnsaved(true);return false}

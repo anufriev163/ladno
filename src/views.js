@@ -306,6 +306,7 @@ async function importLocalData(file){
   const {profile,dropped}=portableBackup(JSON.parse(await file.text()));
   if(!confirm('Заменить анкету и настройки на этом устройстве? '+(dropped?'Меню из копии нужно будет составить заново. ':'')+'Текущее меню и отметки покупок будут удалены.'))return;
   if(aiBusy||serverJob||readServerJob()){alert('Сначала завершите или отмените текущий серверный подбор.');return}
+  if(!menuIsCurrent()){renderMenuConflict();return}
   localStorage.setItem('ladno-v1',JSON.stringify(profile));localStorage.removeItem(weeklyResumeKey);location.reload();
  }catch(e){alert('Не удалось восстановить данные. '+String(e.message||'').slice(0,160))}
 }
@@ -314,7 +315,7 @@ function exportLocalData(){
 }
 async function deleteLocalData(){
  if(!confirm('Удалить анкету, меню и список покупок с этого устройства? Восстановить их в приложении будет нельзя.'))return;
- try{if(serverJob&&!await cancelServerJob()&&!confirm('Не удалось отменить серверную задачу. Данные на устройстве будут удалены, а серверная задача может храниться до 48 часов. Продолжить?'))return;localStorage.removeItem('ladno-v1');localStorage.removeItem(weeklyResumeKey);localStorage.removeItem(serverJobKey);sessionCache=null;location.reload()}catch{alert('Не удалось удалить данные. Проверьте настройки браузера.')}
+ try{if(serverJob&&!await cancelServerJob()&&!confirm('Не удалось отменить серверную задачу. Данные на устройстве будут удалены, а серверная задача может храниться до 48 часов. Продолжить?'))return;if(!menuIsCurrent()){renderMenuConflict();return}localStorage.removeItem('ladno-v1');localStorage.removeItem(weeklyResumeKey);localStorage.removeItem(serverJobKey);sessionCache=null;location.reload()}catch{alert('Не удалось удалить данные. Проверьте настройки браузера.')}
 }
 function settingsScreen(){
  const logout=onStaging?'<form method="post" action="/beta/logout"><button type="submit" class="settings-row">Выйти из беты <span aria-hidden="true">›</span></button></form>':'';

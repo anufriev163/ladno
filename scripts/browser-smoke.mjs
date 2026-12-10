@@ -25,7 +25,8 @@ try{
    await context.route(url=>url.origin!==base,route=>route.abort());
    const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));page.on('crash',()=>console.error('BROWSER CRASH: '+item.name));
    await page.addInitScript(s=>{
-    if(!localStorage.getItem('ladno-v1'))localStorage.setItem('ladno-v1',JSON.stringify(s));
+    if(!sessionStorage.getItem('smoke-seeded')&&!localStorage.getItem('ladno-v1'))localStorage.setItem('ladno-v1',JSON.stringify(s));
+    sessionStorage.setItem('smoke-seeded','yes');
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedShoppingList=text}}});
    },seed);
    const heading=async name=>{await page.getByRole('heading',{name,exact:true}).waitFor();};
@@ -270,6 +271,38 @@ try{
    await page.getByRole('button',{name:'Заменить блюдо',exact:true}).click();
    await page.getByText('В этом меню нет другого подходящего блюда того же типа.',{exact:true}).waitFor();
    await heading('Овсянка с бананом');
+
+   // If a second tab replaces a menu, delayed writes from the old view cannot restore it.
+   await page.evaluate(fixture=>{
+    localStorage.setItem('ladno-v1',JSON.stringify({...fixture,days:[0],meals:['Завтрак'],budget:20000,plan:[fixture.plan[0]]}));
+   },seed);
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Меню на неделю');
+   const stale=await context.newPage();
+   stale.on('pageerror',error=>errors.push(error.message));
+   await stale.goto(base+'/');
+   await stale.getByRole('heading',{name:'Меню на неделю',exact:true}).waitFor();
+   await page.locator('.meal-open').click();
+   await page.getByRole('button',{name:'Заменить блюдо',exact:true}).click();
+   const newPlan=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).plan);
+   assert.notDeepEqual(newPlan,[seed.plan[0]]);
+   assert.equal(await stale.evaluate(()=>save()),false);
+   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).plan),newPlan);
+   await stale.getByRole('heading',{name:'Данные изменились в другой вкладке'}).waitFor();
+   await stale.getByRole('button',{name:'Открыть актуальные данные'}).click();
+   await stale.getByRole('heading',{name:'Меню на неделю',exact:true}).waitFor();
+   assert.deepEqual(await stale.evaluate(()=>s.plan),newPlan);
+
+   // Removing local data in one tab must not be undone by another open tab.
+   await page.locator('nav [data-val="settings"]').click();await heading('Настройки');
+   await page.getByText('Конфиденциальность',{exact:true}).click();
+   const deleteDialog=page.waitForEvent('dialog').then(d=>d.accept());
+   await page.locator('[data-act="delete-data"]').click();
+   await deleteDialog;
+   await page.locator('.welcome h1').waitFor();
+   await stale.getByRole('heading',{name:'Данные изменились в другой вкладке'}).waitFor();
+   assert.equal(await stale.evaluate(()=>save()),false);
+   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).plan),[]);
+   await stale.close();
    assert.deepEqual(errors,[],'uncaught browser errors');
    await context.close();count++;console.log('PASS '+item.name);
   }finally{await browser.close()}
