@@ -105,6 +105,16 @@ const tests=[
   const copied=await p.evaluate(()=>window.auditClipboard);
   assert.match(copied,/Стоимость неизвестна/);assert.doesNotMatch(copied,/0\s*₽/);
  }],
+ ['23','Покупку можно отменить без смены фильтра',{...seed,view:'shopping'},async p=>{
+  await p.locator('[data-val="remaining"]').click();
+  const total=await amount(p);
+  await checkbox(p).check();assert.ok(!await checkbox(p).isVisible());
+  await act(p,'undo-mark').click();
+  assert.ok(await checkbox(p).isVisible());assert.ok(!await checkbox(p).isChecked());
+  assert.equal(await amount(p),total);
+  assert.equal(await p.locator('[data-val="remaining"]').getAttribute('aria-pressed'),'true');
+  await checkbox(p).check();await act(p,'dismiss-mark').click();assert.ok((await state(p)).checked.includes('oats'));
+ }],
  ['17','Недоступный ИИ не удаляет прежнее меню',quiz(14),async p=>{
   await act(p,'next').click();await p.locator('.week-submit-error').waitFor();
   await act(p,'old-menu').click();assert.deepEqual((await state(p)).plan,seed.plan);

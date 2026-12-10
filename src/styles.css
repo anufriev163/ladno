@@ -843,3 +843,8 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
  .shopping-filter{position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:2;box-shadow:0 2px 6px #25341715}
  .shopping-page .grocery-check input,.shopping-page .product-link{scroll-margin-block-start:64px}
 }
+
+.shopping-undo[hidden]{display:none}
+.shopping-undo{position:fixed;z-index:11;bottom:calc(var(--bar-height) + 10px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:min(calc(100% - 24px),420px);display:flex;align-items:center;gap:8px;padding:4px 8px 4px 12px;border:1px solid #d2dfc1;border-radius:14px;background:#fff;box-shadow:0 6px 26px #17231826;color:#293d18}
+.shopping-undo span{flex:1;min-width:0;font-size:.8125rem;overflow-wrap:anywhere}
+.shopping-undo button{min-height:44px;min-width:44px;padding:4px;font-size:.8125rem;font-weight:700;color:inherit}
