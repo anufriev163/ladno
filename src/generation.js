@@ -1,4 +1,6 @@
 const STAGING_ORIGIN='';
+const JOB_CONNECTION_MESSAGE='Связь с сервером прервалась. Подбор сохранён в этом браузере.';
+function jobConnectionError(){return Object.assign(Error(JOB_CONNECTION_MESSAGE),{code:'JOB_STATUS_UNREACHABLE'})}
 const STAGING_PAUSED_MESSAGE='ИИ-подбор на закрытом стенде выключен. Ответы анкеты сохранены.';
 const STAGING_LOGIN_MESSAGE='Срок действия входа истёк. Введите код беты снова. Анкета сохранилась.';
 function stagingAccessError(code){
@@ -329,7 +331,7 @@ async function durableRequest(ref,action,payload,capability,signal){
   try{session=await menuSession(capability,signal)}
   catch(e){throw Object.assign(Error(e?.message||'Не удалось пройти проверку безопасности.'),{code:'JOB_VERIFICATION_BEFORE_SEND'})}
  }
- const r=await timedFetch(ref.base+'/api/jobs/'+action,{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Menu-Session':session}:{})},body:JSON.stringify({token:ref.token,...(payload?{payload}:{})}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},20000,signal);
+ const r=await timedFetch(ref.base+'/api/jobs/'+action,{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Menu-Session':session}:{})},body:JSON.stringify({token:ref.token,...(payload?{payload}:{})}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},action==='status'?6000:20000,signal);
  const data=await r.json();
  if(!r.ok){const error=Error(stagingAccessError(data?.code)||({JOB_ALREADY_ACTIVE:'На этой сети уже выполняется другой подбор. Продолжите его или отмените перед новым запуском.',JOB_START_LIMIT:'Достигнут лимит новых подборов на сегодня.',PILOT_ALREADY_USED:'Пробный недельный подбор уже запускали. Новый запуск закрыт.',PILOT_WEEK_ONLY:'Для прогона выберите все семь дней, завтраки, обеды и ужины.',PILOT_OWNER_ONLY:'Живой подбор пока открыт только для владельца стенда.',JOB_CANCELLED:'Предыдущий подбор был отменён. Начните новый.',JOB_RETRY_UNAVAILABLE:'Повторный подбор недоступен. Отмените задачу и измените параметры.',VERIFY_REQUIRED:'Требуется повторная проверка безопасности.',JOB_NOT_FOUND:'Серверная задача не найдена. Возможно, изменилось подключение или срок хранения истёк.',JOB_UNAVAILABLE:'Серверная очередь временно недоступна.',INVALID_PROFILE:'Сервер не принял параметры меню.'})[data?.code]||'Не удалось получить состояние серверной задачи.');error.code=data?.code||'JOB_HTTP';error.status=r.status;throw error}
  return data;
@@ -381,6 +383,7 @@ function jobFailureMessage(state){
  return message;
 }
 function recordJobProgress(ref,state,capability,payload,profileKey){
+ delete ref.lookupIssue;
  Object.assign(ref,{confirmed:true,status:state.status,done:state.done,total:state.total,retryAt:state.retryAt||0,
   canRetry:state.canRetry===true&&!capability.paused,paused:!!capability.paused,code:state.code||'',pausedAfter:state.pausedAfter||'',failureReason:state.failureReason||''});
  try{storeServerJob()}catch{}
@@ -405,6 +408,11 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
  }
  const ref=serverJob;let state;
  const readStatus=()=>durableRequest(ref,'status',null,capability,signal);
+ const readWithRecovery=async()=>{
+  if(navigator.onLine===false)throw jobConnectionError();
+  try{return await recoverJobStatus(readStatus,signal)}
+  catch(e){if(!signal?.aborted&&transientJobError(e))throw jobConnectionError();throw e}
+ };
  const mutate=(action,body)=>recoverJobMutation(()=>durableRequest(ref,action,body,capability,signal),readStatus,signal);
  const start=async()=>{
   if(signal?.aborted)throw Error('Генерация отменена.');
@@ -422,7 +430,7 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
  };
  if(freshStart)state=await start();
  else{
-  try{state=await recoverJobStatus(readStatus,signal)}catch(e){
+  try{state=await readWithRecovery()}catch(e){
    if(e.code!=='JOB_NOT_FOUND'||ref.confirmed||capability.paused||checkOnly)throw e;
    state=await start();
   }
@@ -449,7 +457,7 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
    const error=Error('Подбор продолжается на сервере. Можно закрыть приложение и вернуться позже.');error.code='JOB_PENDING';throw error;
   }
   await waitForRetry(state.status==='waiting'?Math.min(15000,Math.max(3000,(state.retryAt||0)-Date.now())):4000,signal);
-  state=await recoverJobStatus(()=>durableRequest(ref,'status',null,capability,signal),signal);
+  state=await readWithRecovery();
  }
 }
 function jobWaitMessage(code,retryAt){
@@ -489,7 +497,10 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
   if(token!==generationToken)return;
  }
  if(stagePaused&&!serverJob)throw Error(STAGING_PAUSED_MESSAGE);
- if(capability.mode==='local')throw Error(serverJob?'Серверная задача сохранена. Проверьте подключение и нажмите «Проверить подбор».':onStaging?'Не удалось подключиться к серверу ИИ. Ответы анкеты сохранены.':'Не удалось подключиться к серверу ИИ.');
+ if(capability.mode==='local'){
+  if(serverJob)throw jobConnectionError();
+  throw Error(onStaging?'Не удалось подключиться к серверу ИИ. Ответы анкеты сохранены.':'Не удалось подключиться к серверу ИИ.');
+ }
  if(s.budget===0&&!capability.zeroBudget)throw Error('Для нулевого бюджета требуется обновление сервера.');if((s.allergies.length||s.customAllergies.length)&&!capability.recipeSteps)throw Error('Сервер с проверкой рецептов для вашего профиля пока недоступен.');
  if(serverJob&&!capability.durableJobs)throw Error('Серверная задача пока недоступна. Повторите позже, чтобы не потерять прогресс.');
  if(serverJob&&s.days.length===1)throw Error('Есть сохранённый серверный подбор. Чтобы начать подбор на один день, сначала явно отмените предыдущую задачу.');
@@ -508,7 +519,12 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  recipes.splice(baseCount);recipes.push(...result.fresh);s.aiRecipes=result.fresh;s.plan=result.plan;delete s.weeklyBackup;s.customProductsSupported=!!capability.customProducts;s.aiRecipes=recipes.slice(builtinCount);s.editingQuiz=false;s.source='ai';s.aiNote=result.note;s.checked=[];s.checkedAmounts={};purchaseBaseline=null;s.error='';
  if(result.serverJobRef&&save()){try{const stored=JSON.parse(localStorage.getItem('ladno-v1')||'null');if(JSON.stringify(stored?.plan)===JSON.stringify(s.plan)&&JSON.stringify(stored?.aiRecipes)===JSON.stringify(s.aiRecipes))void acknowledgeServerJob(result.serverJobRef).then(()=>{if(!serverJob&&!aiBusy&&['plan','shopping'].includes(s.view))render()})}catch{}}
  }catch(e){
- if(token!==generationToken)return;generationError=e.message||'не удалось составить меню с ИИ. попробуйте ещё раз.';
+ if(token!==generationToken)return;
+ if(serverJob&&['JOB_STATUS_UNREACHABLE','JOB_NOT_FOUND'].includes(e.code)){
+  serverJob.lookupIssue=e.code==='JOB_NOT_FOUND'?'missing':'connection';
+  try{storeServerJob()}catch{}
+ }
+ generationError=e.message||'не удалось составить меню с ИИ. попробуйте ещё раз.';
  }
  finally{if(token===generationToken){clearTimeout(generationStatusTimer);generationController=null;s.lastGenerationSeconds=Math.round((Date.now()-startedAt)/100)/10;aiBusy=false;const backToBudget=returnToWeek&&!!generationError&&!serverJob&&generationError!==STAGING_LOGIN_MESSAGE;if(backToBudget){s.weeklySetup=true;s.step=LAST_STEP;s.view='quiz'}else s.view=generationTab||tab;s.editingQuiz=false;generationTab='';render();window.scrollTo(0,0);if(backToBudget)document.querySelector('.week-submit-error')?.focus()}}
 }

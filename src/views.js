@@ -161,10 +161,11 @@ function resumeNotice(){
  if(serverJob){
   const done=Number(serverJob.done||0),total=Number(serverJob.total||s.days.length);
   const dailyLimit=serverJob.code==='DAILY_LIMIT'||serverJob.pausedAfter==='DAILY_LIMIT';
-  const hint=serverJob.paused?'Подбор выключен.'+(dailyLimit?' Перед паузой закончился дневной лимит сервера.':''):serverJob.status==='failed'?(generationError?'':jobFailureMessage(serverJob)):serverJob.status==='waiting'?jobWaitMessage(serverJob.code,serverJob.retryAt):serverJob.status==='done'?'Меню готово.':'Можно закрыть приложение.';
+  const missing=serverJob.lookupIssue==='missing',connection=serverJob.lookupIssue==='connection';
+  const hint=missing?'Если менялась сеть, вернитесь к прежней и проверьте подбор. Можно сбросить запись, не теряя анкету.':connection?'Нового задания не запускали. Проверьте подбор, когда появится связь.':serverJob.paused?'Подбор выключен.'+(dailyLimit?' Перед паузой закончился дневной лимит сервера.':''):serverJob.status==='failed'?(generationError?'':jobFailureMessage(serverJob)):serverJob.status==='waiting'?jobWaitMessage(serverJob.code,serverJob.retryAt):serverJob.status==='done'?'Меню готово.':'Можно закрыть приложение.';
   return '<div class="notice"><p role="status">Готово '+done+' из '+total+' дней. '+esc(hint)+'</p><div class="action-stack">'+
-   (serverJob.status==='failed'&&serverJob.canRetry&&!serverJob.paused?'<button class="primary" data-act="retry-server-job">'+(done?'Доготовить оставшиеся дни':'Повторить попытку')+'</button>':'')+
-   '<button class="secondary" data-act="resume-week">Проверить подбор</button><button class="link" data-act="cancel-server-job">Отменить серверный подбор</button><button class="link" data-act="forget-server-job">Забыть ключ восстановления</button></div></div>'+serverPreviewMarkup();
+   (!missing&&!connection&&serverJob.status==='failed'&&serverJob.canRetry&&!serverJob.paused?'<button class="primary" data-act="retry-server-job">'+(done?'Доготовить оставшиеся дни':'Повторить попытку')+'</button>':'')+
+   '<button class="secondary" data-act="resume-week">Проверить подбор</button>'+(missing?'<button class="link" data-act="forget-server-job">Сбросить сохранённый подбор</button>':'<button class="link" data-act="cancel-server-job">Отменить серверный подбор</button><button class="link" data-act="forget-server-job">Забыть ключ восстановления</button>')+'</div></div>'+serverPreviewMarkup();
  }
  return resumeIsCurrent(weeklyResume)?'<div class="notice" role="status"><p>проверено '+weeklyResume.next+' из '+s.days.length+' дней.</p><button class="secondary" data-act="resume-week">Продолжить подбор</button></div>':'';
 }
