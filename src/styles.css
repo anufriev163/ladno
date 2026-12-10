@@ -833,3 +833,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 }
 
 .budget-summary small{display:block;color:var(--muted);margin-top:4px}
+
+.generation-open-menu{min-height:44px;margin:12px auto 4px}
+.generation-open-menu[hidden]{display:none}
+.loading [data-act=cancel-generation]{display:block;min-height:44px;margin:0 auto}

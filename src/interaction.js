@@ -37,7 +37,9 @@ function syncConnectionNotice(){
   notice.setAttribute('data-connection-status','');notice.setAttribute('role','status');
   main.prepend(notice);
  }
- const message=s.plan.length&&['plan','recipe','shopping'].includes(s.view)?
+ const message=serverJob?.confirmed&&['queued','running','waiting'].includes(serverJob.status)&&['plan','shopping'].includes(s.view)?
+  'Нет интернета. Сервер продолжает подбор. Когда связь вернётся, сайт проверит меню.':
+  s.plan.length&&['plan','recipe','shopping'].includes(s.view)?
   'Нет интернета. Сохранённое меню и покупки доступны в этой вкладке. Для нового подбора нужна связь.':
   'Нет интернета. Подбор меню требует связи. Не закрывайте вкладку.';
  if(notice.textContent!==message)notice.textContent=message;
@@ -48,6 +50,7 @@ function checkVisibleSavedMenu(){
 }
 if(window.addEventListener){
  window.addEventListener('pageshow',checkVisibleSavedMenu);
+ document.addEventListener('visibilitychange',checkVisibleSavedMenu);
  window.addEventListener('offline',syncConnectionNotice);
  window.addEventListener('online',()=>{syncConnectionNotice();checkVisibleSavedMenu()});
  window.addEventListener('storage',e=>{

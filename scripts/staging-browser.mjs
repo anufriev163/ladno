@@ -71,7 +71,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   const sent=JSON.parse(body.messages[1].content).profile;
   if(isolated)assert.deepEqual(sent.mealPreferences,{want:['Сладкое'],avoid:['Жареное']});
   const day=sent.days[0];
-  attempts.push(day);providerCalls++;await delay(1200);
+  attempts.push(day);providerCalls++;await delay(isolated?1200:2300);
   if(failSixth&&day===5)return Response.json({}, {status:503});
   return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
  }
@@ -315,6 +315,19 @@ try{
   await page.getByText('Можно закрыть вкладку.',{exact:false}).waitFor();
   const recovery=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-server-job-v1')));
   assert.equal(starts,1);assert.equal(lostStart,true);
+  if(!isolated){
+   await page.locator('nav [data-val="shopping"]').click();
+   const ready=page.getByRole('button',{name:'Посмотреть готовые блюда'});
+   await ready.waitFor();
+   const completed=Number(await page.locator('#generation-days').getAttribute('value'));
+   assert.ok(completed>0&&completed<7);
+   await ready.click();
+   const day=page.locator('#generation-preview [data-preview-day="0"]');
+   await day.locator('summary').click();
+   await day.getByText('Завтрак · Овсяные хлопья',{exact:true}).waitFor();
+   await page.waitForFunction(count=>Number(document.querySelector('#generation-days')?.value)>count,completed);
+   assert.ok(await day.evaluate(el=>el.open&&document.activeElement===el.querySelector('summary')),'The expanded day and keyboard focus survive progress.');
+  }
   const resumed=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/jobs/status',{timeout:14000});
   await page.reload({waitUntil:'domcontentloaded'});
   await resumed;

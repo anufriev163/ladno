@@ -490,7 +490,22 @@ function updateGenerationProgress(done,total,message){
  const bar=document.querySelector('#generation-days');
  if(bar){bar.hidden=false;if(bar.max!==total)bar.max=total;if(bar.value!==done)bar.value=done}
  const preview=document.querySelector('#generation-preview');
- if(preview){const markup=serverPreviewMarkup();if(preview.innerHTML!==markup&&preview.dataset.days!==String(done)){preview.innerHTML=markup;preview.dataset.days=String(done)}}
+ if(preview){
+  const markup=serverPreviewMarkup();
+  if(preview.dataset.days!==String(done)||Boolean(preview.firstElementChild)!==Boolean(markup)){
+   const active=document.activeElement?.closest?.('summary');
+   const focusedDay=active&&preview.contains(active)?active.parentElement.dataset.previewDay:null;
+   const expanded=new Set(Array.from(preview.querySelectorAll('details[data-preview-day][open]'),el=>el.dataset.previewDay));
+   preview.innerHTML=markup;
+   preview.dataset.days=String(done);
+   for(const detail of preview.querySelectorAll('details[data-preview-day]')){
+    detail.open=expanded.has(detail.dataset.previewDay);
+    if(detail.dataset.previewDay===focusedDay)detail.querySelector('summary')?.focus({preventScroll:true});
+   }
+  }
+  const openMenu=document.querySelector('#generation-open-menu');
+  if(openMenu)openMenu.hidden=s.view!=='shopping'||!markup;
+ }
 }
 async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=false}={}){
  if(aiBusy)return;
@@ -529,7 +544,7 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  if(serverJob&&!capability.durableJobs)throw Error('Серверная задача пока недоступна. Повторите позже, чтобы не потерять прогресс.');
  if(serverJob&&s.days.length===1)throw Error('Есть сохранённый серверный подбор. Чтобы начать подбор на один день, сначала явно отмените предыдущую задачу.');
  let result,retried=false;const compact=false,remaining=()=>Math.max(1000,205000-(Date.now()-startedAt));
- if(capability.mode==='generate'&&s.days.length>1&&capability.durableJobs){clearTimeout(generationStatusTimer);result=await durableWeekly(capability,controller.signal,(done,all,status,retryAt,code)=>{if(token!==generationToken)return;updateGenerationProgress(done,all,status==='waiting'?jobWaitMessage(code,retryAt):status==='done'?'Проверяем общий бюджет и меню.':status==='failed'?'Подбор остановлен.':'Подбор идёт на сервере. Можно закрыть вкладку. При следующем открытии в этом браузере сайт сам проверит результат.')},retryRequested,checkOnly);retried=true;}
+ if(capability.mode==='generate'&&s.days.length>1&&capability.durableJobs){clearTimeout(generationStatusTimer);result=await durableWeekly(capability,controller.signal,(done,all,status,retryAt,code)=>{if(token!==generationToken)return;updateGenerationProgress(done,all,status==='waiting'?jobWaitMessage(code,retryAt):status==='done'?'Проверяем общий бюджет и меню.':status==='failed'?'Подбор остановлен.':'Меню готовится на сервере. Можно закрыть вкладку. Вернитесь в этом же браузере.')},retryRequested,checkOnly);retried=true;}
  else if(capability.mode==='generate'&&s.days.length>1){clearTimeout(generationStatusTimer);result=await generateWeeklyParts(capability,controller.signal,requestAI,(part,count,done,all)=>{if(token!==generationToken)return;updateGenerationProgress(done,all,part===count?'Проверяем общий бюджет и меню.':'Подбираем блюда на следующий день.');},weeklyResume);retried=true;}else{
  try{result=await requestAI('',Math.min(compact?27000:100000,remaining()),controller.signal,capability)}catch(e){
   if(token!==generationToken)return;if(compact||(e.status&&e.status!==422)||(!e.status&&!/Слишком|Мало разнообразных|порци|некоррект|неполный|запрещённый|Повтор|ограничени|Не найден|неправильный|формате JSON/i.test(e.message||''))||remaining()<15000)throw e;
