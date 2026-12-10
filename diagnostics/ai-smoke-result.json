@@ -1,9 +1,15 @@
 {
-  "checkedAt": "2026-12-02T11:23:38.462Z",
-  "runId": "46867107491",
+  "checkedAt": "2026-12-10T08:18:16.375Z",
+  "runId": "48503125498",
   "result": "passed",
   "deployment": "deployed",
-  "expectedVersion": "cloudflare-v15",
+  "rollbackBaseline": {
+    "deploymentId": "ea70d147-d08f-4c49-a7cf-9ca0241e2ee3",
+    "versionId": "e320cead-0b9e-4acf-a96d-101349bdebf8"
+  },
+  "expectedVersion": "cloudflare-v18",
+  "commit": "1fbf3bd2bb48fdc430eff5952a716948f530d9f7",
+  "releaseFingerprint": "5b9325cb86a8c26a6e23fceb1d174b78b6ecc3cdf6989047446b10ee2eb75173",
   "publicProvider": {
     "status": 401,
     "ready": false,
@@ -21,7 +27,7 @@
     "cors": true,
     "ready": true,
     "api": 3,
-    "version": "cloudflare-v15"
+    "version": "cloudflare-v18"
   },
   "preflight": {
     "status": 204,
@@ -30,14 +36,14 @@
   "generation": {
     "status": 200,
     "cors": true,
-    "ms": 13472,
+    "ms": 4928,
     "code": null,
     "reason": null,
     "upstreamStatus": null,
     "stage": null,
-    "model": "claude-haiku-5-5",
+    "model": "am/laguna-xs-2.1",
     "reasoning": "disabled",
-    "reasoningTokens": null,
+    "reasoningTokens": 0,
     "verifiedSteps": true,
     "recipeValid": true,
     "reasoningDisabled": true,
