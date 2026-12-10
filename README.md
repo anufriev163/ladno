@@ -137,3 +137,7 @@ This is not a production deployment. Leave the existing paused staging pilot unt
 ## v18: Laguna XS 2.1
 
 The Worker pins the [zero-price AnyModel model](https://anymodel.org/en/pricing) `am/laguna-xs-2.1` with no fallback to another model. The same recipe, portion, budget, quota, and security checks still apply. The production version route identifies the requested model. Measure live generation speed before changing the weekly job structure.
+
+### Saved shopping list without a connection
+
+The public GitHub Pages app prepares an offline copy after a successful visit in the same browser. The service worker is scoped to `/ladno/` and stores only the publicly served HTML shell. Menu, shopping marks and profile remain in browser storage, not in the service-worker cache. Generating new menus and refreshing prices still need an internet connection. If browser site data is cleared, open the site online again. Test this flow with `node scripts/browser-offline-shopping.mjs`.
