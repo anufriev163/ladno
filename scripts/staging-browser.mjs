@@ -48,8 +48,9 @@ const origin=stageOrigin||'https://anufriev163.github.io';
 const diagnosticKey='local-staging-diagnostic-key';
 const invite=randomBytes(18).toString('base64url'),inviteDigest=createHash('sha256').update(invite).digest('hex'),inviteKey=randomBytes(32).toString('base64url');
 let providerCalls=0,unexpectedCalls=0,verificationCalls=0,catalogCalls=0;
-let releaseAck=()=>{};
+let releaseAck=()=>{}, markAckDropped=()=>{}, ackRequests=0;
 const holdAck=recover?new Promise(resolve=>{releaseAck=resolve}):Promise.resolve();
+const firstAckDropped=recover?new Promise(resolve=>{markAckDropped=resolve}):Promise.resolve();
 const attempts=[];let failSixth=recover;
 // Wrangler 4.170 bundles Miniflare 5, whose constructor takes structured options.
 const mf=new Miniflare(convertV4MiniflareOptions({
@@ -117,7 +118,10 @@ try{
    if(session)forward.cookie=session.name+'='+session.value;
   }
   if(versionOffline&&url.pathname==='/version'&&method==='GET'){trace.push({method,path:url.pathname,status:503,code:'SIMULATED_OUTAGE'});return route.fulfill({status:503,contentType:'application/json',body:'{}'});}
-  if(url.pathname==='/api/jobs/ack'&&method==='POST')await holdAck;
+  if(url.pathname==='/api/jobs/ack'&&method==='POST'){
+   ackRequests++;
+   if(recover&&ackRequests===1){await holdAck;await route.abort('failed');markAckDropped();return}
+  }
   const response=await mf.dispatchFetch((stageOrigin||'https://local.test')+url.pathname+url.search,{method,redirect:'manual',headers:forward,...(method==='POST'?{body:request.postData()}: {})});
   let code=null;try{const data=await response.clone().json();code=typeof data.code==='string'&&/^[A-Z_]{1,50}$/.test(data.code)?data.code:null}catch{}
   trace.push({method,path:url.pathname,status:response.status,code});
@@ -311,8 +315,9 @@ try{
   await page.getByText('Можно закрыть вкладку.',{exact:false}).waitFor();
   const recovery=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-server-job-v1')));
   assert.equal(starts,1);assert.equal(lostStart,true);
+  const resumed=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/jobs/status',{timeout:14000});
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.locator('[data-act="resume-week"]').click();
+  await resumed;
   if(recover){
    const retry=page.locator('[data-act="retry-server-job"]');
    await retry.waitFor({timeout:60000});
@@ -344,7 +349,19 @@ try{
   await page.locator('.plan-page .meal-open').first().waitFor({timeout:60000});
   const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
   assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
-  if(recover){assert.equal(acks,0,'The finished menu renders while acknowledgement is still delayed');releaseAck()}
+  if(recover){
+   assert.equal(acks,0,'The finished menu renders while acknowledgement is still delayed');
+   await page.locator('nav [data-val="shopping"]').click();
+   const oats=page.locator('input[data-check="oats"]');
+   await oats.check();
+   releaseAck();await firstAckDropped;
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
+   assert.equal(ackRequests,2);
+   assert.equal(await oats.isChecked(),true,'Reopening the saved menu must not reset bought items');
+   await oats.uncheck();
+   await page.locator('nav [data-val="plan"]').click();
+  }
   await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
   assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,recover?10:7);
   if(recover){

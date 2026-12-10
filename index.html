@@ -1811,6 +1811,19 @@ async function cancelServerJob(){
 async function acknowledgeServerJob(ref){
  try{await durableRequest(ref,'ack');if(serverJob?.token===ref.token)clearServerJob()}catch(e){if(e.code==='JOB_NOT_FOUND'&&serverJob?.token===ref.token)clearServerJob()}
 }
+const appliedJobKey=ref=>ref.createdAt+':'+ref.fingerprint;
+let acknowledgementPending='';
+function acknowledgeSavedMenu(ref){
+ const saved=storedMenuState(),key=appliedJobKey(ref);
+ // Only release the server copy after the same completed menu is on disk.
+ if(s.lastAppliedJob!==key||saved?.lastAppliedJob!==key||!saved.plan?.length||!saved.aiRecipes?.length||JSON.stringify(saved.plan)!==JSON.stringify(s.plan)||JSON.stringify(saved.aiRecipes)!==JSON.stringify(s.aiRecipes))return false;
+ if(acknowledgementPending===ref.token)return true;
+ acknowledgementPending=ref.token;
+ void acknowledgeServerJob(ref).then(()=>{
+  if(!serverJob&&!aiBusy&&['plan','shopping'].includes(s.view))render();
+ }).catch(()=>{}).finally(()=>{if(acknowledgementPending===ref.token)acknowledgementPending=''});
+ return true;
+}
 function jobProfileKey(base,payload){return JSON.stringify([base,payload.profile,payload.catalog])}
 function decodeJobPreview(state,payload){
  const raw=state.status==='done'?state.result:state.partial;
@@ -1942,6 +1955,8 @@ function updateGenerationProgress(done,total,message){
 async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=false}={}){
  if(aiBusy)return;
  if(!menuIsCurrent()){renderMenuConflict();return}
+ if(checkOnly&&!serverJob)return;
+ if(checkOnly&&!retryRequested&&serverJob?.status==='done'&&acknowledgeSavedMenu(serverJob)){generationError='';render();return}
  const fromQuiz=s.view==='quiz',tab=fromQuiz?'shopping':s.view==='plan'?'plan':'shopping';
  const inputIssue=familyIssue()||(!serverJob&&s.budget===0?'При бюджете 0 ₽ нельзя составить меню: для него нужны покупки. Укажите сумму больше нуля.':'');
  if(inputIssue){
@@ -1974,7 +1989,7 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  if(serverJob&&!capability.durableJobs)throw Error('Серверная задача пока недоступна. Повторите позже, чтобы не потерять прогресс.');
  if(serverJob&&s.days.length===1)throw Error('Есть сохранённый серверный подбор. Чтобы начать подбор на один день, сначала явно отмените предыдущую задачу.');
  let result,retried=false;const compact=false,remaining=()=>Math.max(1000,205000-(Date.now()-startedAt));
- if(capability.mode==='generate'&&s.days.length>1&&capability.durableJobs){clearTimeout(generationStatusTimer);result=await durableWeekly(capability,controller.signal,(done,all,status,retryAt,code)=>{if(token!==generationToken)return;updateGenerationProgress(done,all,status==='waiting'?jobWaitMessage(code,retryAt):status==='done'?'Проверяем общий бюджет и меню.':status==='failed'?'Подбор остановлен.':'Подбор идёт на сервере. Можно закрыть вкладку. Вернитесь в этот же браузер и нажмите «Проверить подбор».')},retryRequested,checkOnly);retried=true;}
+ if(capability.mode==='generate'&&s.days.length>1&&capability.durableJobs){clearTimeout(generationStatusTimer);result=await durableWeekly(capability,controller.signal,(done,all,status,retryAt,code)=>{if(token!==generationToken)return;updateGenerationProgress(done,all,status==='waiting'?jobWaitMessage(code,retryAt):status==='done'?'Проверяем общий бюджет и меню.':status==='failed'?'Подбор остановлен.':'Подбор идёт на сервере. Можно закрыть вкладку. При следующем открытии в этом браузере сайт сам проверит результат.')},retryRequested,checkOnly);retried=true;}
  else if(capability.mode==='generate'&&s.days.length>1){clearTimeout(generationStatusTimer);result=await generateWeeklyParts(capability,controller.signal,requestAI,(part,count,done,all)=>{if(token!==generationToken)return;updateGenerationProgress(done,all,part===count?'Проверяем общий бюджет и меню.':'Подбираем блюда на следующий день.');},weeklyResume);retried=true;}else{
  try{result=await requestAI('',Math.min(compact?27000:100000,remaining()),controller.signal,capability)}catch(e){
   if(token!==generationToken)return;if(compact||(e.status&&e.status!==422)||(!e.status&&!/Слишком|Мало разнообразных|порци|некоррект|неполный|запрещённый|Повтор|ограничени|Не найден|неправильный|формате JSON/i.test(e.message||''))||remaining()<15000)throw e;
@@ -1986,7 +2001,10 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  if(!menuIsCurrent()){renderMenuConflict();return}
  renewMenuRevision();
  recipes.splice(baseCount);recipes.push(...result.fresh);s.aiRecipes=result.fresh;s.plan=result.plan;delete s.weeklyBackup;s.customProductsSupported=!!capability.customProducts;s.aiRecipes=recipes.slice(builtinCount);s.editingQuiz=false;s.source='ai';s.aiNote=result.note;s.checked=[];s.checkedAmounts={};purchaseBaseline=null;s.error='';
- if(result.serverJobRef&&save()){try{const stored=JSON.parse(localStorage.getItem('ladno-v1')||'null');if(JSON.stringify(stored?.plan)===JSON.stringify(s.plan)&&JSON.stringify(stored?.aiRecipes)===JSON.stringify(s.aiRecipes))void acknowledgeServerJob(result.serverJobRef).then(()=>{if(!serverJob&&!aiBusy&&['plan','shopping'].includes(s.view))render()})}catch{}}
+ if(result.serverJobRef){
+  s.lastAppliedJob=appliedJobKey(result.serverJobRef);
+  if(save())acknowledgeSavedMenu(result.serverJobRef);
+ }else delete s.lastAppliedJob;
  }catch(e){
  if(token!==generationToken)return;
  if(serverJob&&['JOB_STATUS_UNREACHABLE','JOB_NOT_FOUND'].includes(e.code)){
@@ -2372,12 +2390,14 @@ function syncConnectionNotice(){
   'Нет интернета. Подбор меню требует связи. Не закрывайте вкладку.';
  if(notice.textContent!==message)notice.textContent=message;
 }
+function checkVisibleSavedMenu(){
+ if(aiBusy||!serverJob||serverJob.paused||serverJob.lookupIssue==='missing'||navigator.onLine===false||document.visibilityState==='hidden')return;
+ if(['plan','shopping'].includes(s.view)&&['queued','running','waiting','done'].includes(serverJob.status))void generateAI({checkOnly:true});
+}
 if(window.addEventListener){
+ window.addEventListener('pageshow',checkVisibleSavedMenu);
  window.addEventListener('offline',syncConnectionNotice);
- window.addEventListener('online',()=>{
-  syncConnectionNotice();
-  if(!aiBusy&&serverJob?.confirmed&&!serverJob.paused&&serverJob.lookupIssue==='connection'&&['plan','shopping'].includes(s.view))void generateAI({checkOnly:true});
- });
+ window.addEventListener('online',()=>{syncConnectionNotice();checkVisibleSavedMenu()});
  window.addEventListener('storage',e=>{
   if(e.key!=='ladno-v1'&&e.key!==null)return;
   if(!menuIsCurrent()){renderMenuConflict();return}

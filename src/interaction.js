@@ -42,12 +42,14 @@ function syncConnectionNotice(){
   'Нет интернета. Подбор меню требует связи. Не закрывайте вкладку.';
  if(notice.textContent!==message)notice.textContent=message;
 }
+function checkVisibleSavedMenu(){
+ if(aiBusy||!serverJob||serverJob.paused||serverJob.lookupIssue==='missing'||navigator.onLine===false||document.visibilityState==='hidden')return;
+ if(['plan','shopping'].includes(s.view)&&['queued','running','waiting','done'].includes(serverJob.status))void generateAI({checkOnly:true});
+}
 if(window.addEventListener){
+ window.addEventListener('pageshow',checkVisibleSavedMenu);
  window.addEventListener('offline',syncConnectionNotice);
- window.addEventListener('online',()=>{
-  syncConnectionNotice();
-  if(!aiBusy&&serverJob?.confirmed&&!serverJob.paused&&serverJob.lookupIssue==='connection'&&['plan','shopping'].includes(s.view))void generateAI({checkOnly:true});
- });
+ window.addEventListener('online',()=>{syncConnectionNotice();checkVisibleSavedMenu()});
  window.addEventListener('storage',e=>{
   if(e.key!=='ladno-v1'&&e.key!==null)return;
   if(!menuIsCurrent()){renderMenuConflict();return}
