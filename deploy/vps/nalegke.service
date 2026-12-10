@@ -1,0 +1,23 @@
+[Unit]
+Description=Nalegke meal planner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=nalegke
+StateDirectoryMode=0700
+WorkingDirectory=/opt/nalegke
+EnvironmentFile=/etc/nalegke.env
+ExecStart=/usr/bin/node /opt/nalegke/vps-server.mjs
+Restart=on-failure
+TimeoutStopSec=115
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -159,8 +159,8 @@ app.addEventListener('change',e=>{if(e.target.id==='backup-import'){const file=e
 // Only claim readiness after the exact worker controls the page and its cache exists.
 function offlineWorkerUrl(){
  if(typeof location==='undefined'||typeof navigator==='undefined'||!navigator.serviceWorker||
-  !['anufriev163.github.io','127.0.0.1'].includes(location.hostname)||
-  !['/ladno/','/ladno/index.html'].includes(location.pathname))return null;
+  !(VPS_MODE?['/','/index.html'].includes(location.pathname):
+   ['anufriev163.github.io','127.0.0.1'].includes(location.hostname)&&['/ladno/','/ladno/index.html'].includes(location.pathname)))return null;
  return new URL('./offline.js',location.href);
 }
 async function updateOfflineReadiness(){

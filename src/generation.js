@@ -1,4 +1,5 @@
 const STAGING_ORIGIN='';
+const VPS_MODE=false;
 const JOB_CONNECTION_MESSAGE='Связь с сервером прервалась. Подбор сохранён в этом браузере.';
 function jobConnectionError(){return Object.assign(Error(JOB_CONNECTION_MESSAGE),{code:'JOB_STATUS_UNREACHABLE'})}
 const STAGING_PAUSED_MESSAGE='ИИ-подбор на закрытом стенде выключен. Ответы анкеты сохранены.';
@@ -11,7 +12,7 @@ function stagingAccessError(code){
 const CLOUD_API='https://ladno.anufrievdenis1996-4f6.workers.dev';
 const PUBLIC_PRICE_URL='https://raw.githubusercontent.com/anufriev163/ladno/main/catalog-prices.json';
 const onStaging=!!STAGING_ORIGIN&&location.origin===STAGING_ORIGIN;
-const productApi=STAGING_ORIGIN?(onStaging?STAGING_ORIGIN:null):CLOUD_API;
+const productApi=VPS_MODE?location.origin:STAGING_ORIGIN?(onStaging?STAGING_ORIGIN:null):CLOUD_API;
 // Never fail over from the verified menu Worker to an obsolete or unconfigured origin.
 const API_BASES=productApi?[productApi]:[];
 const weeklyResumeKey='ladno-weekly-v1',weeklyResumeLifetime=48*60*60*1000;
@@ -64,7 +65,7 @@ function decodeAI(raw,catalog=null,days=s.days,full=true){
 }
 async function refreshPublicPrices(signal){
  if(STAGING_ORIGIN&&!onStaging)return;
- try{const response=await timedFetch(STAGING_ORIGIN?STAGING_ORIGIN+'/catalog-prices.json':PUBLIC_PRICE_URL,{cache:'no-store',credentials:'omit'},onStaging?5000:1000,signal);if(!response.ok)return;const data=await response.json();if(signal?.aborted)return;applyPriceRows(data.rows);s.priceReference={...priceMeta};save()}catch{}
+ try{const response=await timedFetch(VPS_MODE?location.origin+'/catalog-prices.json':STAGING_ORIGIN?STAGING_ORIGIN+'/catalog-prices.json':PUBLIC_PRICE_URL,{cache:'no-store',credentials:'omit'},onStaging?5000:1000,signal);if(!response.ok)return;const data=await response.json();if(signal?.aborted)return;applyPriceRows(data.rows);s.priceReference={...priceMeta};save()}catch{}
 }
 const baseLimits=(o,ids=originalFoodIds)=>Object.fromEntries(Object.entries(o).filter(([k])=>ids.has(k)));
 async function serverCapability(signal){
@@ -283,7 +284,7 @@ async function generateWeeklyParts(capability,signal,transport=requestAI,onProgr
 function validJobState(state){
  return !!state&&['queued','running','waiting','done','failed'].includes(state.status)&&Number.isInteger(state.total)&&state.total>=1&&state.total<=7&&Number.isInteger(state.done)&&state.done>=0&&state.done<=state.total&&(state.status!=='done'||state.done===state.total&&!!state.result&&typeof state.result==='object');
 }
-function transientJobError(e){return e.code==='JOB_BAD_RESPONSE'||(!e.code&&!e.status)||[408,429,500,502,503,504].includes(e.status)}
+function transientJobError(e){if(e.code==='JOB_QUEUE_FULL')return false;return e.code==='JOB_BAD_RESPONSE'||(!e.code&&!e.status)||[408,429,500,502,503,504].includes(e.status)}
 function checkedJobState(state){
  if(!validJobState(state)){const e=Error('Некорректный ответ серверной задачи.');e.code='JOB_BAD_RESPONSE';throw e}
  return state;
@@ -335,7 +336,7 @@ async function durableRequest(ref,action,payload,capability,signal){
  }
  const r=await timedFetch(ref.base+'/api/jobs/'+action,{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Menu-Session':session}:{})},body:JSON.stringify({token:ref.token,...(payload?{payload}:{})}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},action==='status'?6000:20000,signal);
  const data=await r.json();
- if(!r.ok){const error=Error(stagingAccessError(data?.code)||({JOB_ALREADY_ACTIVE:'На этой сети уже выполняется другой подбор. Продолжите его или отмените перед новым запуском.',JOB_START_LIMIT:'Достигнут лимит новых подборов на сегодня.',PILOT_ALREADY_USED:'Пробный недельный подбор уже запускали. Новый запуск закрыт.',PILOT_WEEK_ONLY:'Для прогона выберите все семь дней, завтраки, обеды и ужины.',PILOT_OWNER_ONLY:'Живой подбор пока открыт только для владельца стенда.',JOB_CANCELLED:'Предыдущий подбор был отменён. Начните новый.',JOB_RETRY_UNAVAILABLE:'Повторный подбор недоступен. Отмените задачу и измените параметры.',VERIFY_REQUIRED:'Требуется повторная проверка безопасности.',JOB_NOT_FOUND:'Серверная задача не найдена. Возможно, изменилось подключение или срок хранения истёк.',JOB_UNAVAILABLE:'Серверная очередь временно недоступна.',INVALID_PROFILE:'Сервер не принял параметры меню.'})[data?.code]||'Не удалось получить состояние серверной задачи.');error.code=data?.code||'JOB_HTTP';error.status=r.status;throw error}
+ if(!r.ok){const error=Error(stagingAccessError(data?.code)||({JOB_ALREADY_ACTIVE:'На этой сети уже выполняется другой подбор. Продолжите его или отмените перед новым запуском.',JOB_START_LIMIT:'Достигнут лимит новых подборов на сегодня.',PILOT_ALREADY_USED:'Пробный недельный подбор уже запускали. Новый запуск закрыт.',PILOT_WEEK_ONLY:'Для прогона выберите все семь дней, завтраки, обеды и ужины.',PILOT_OWNER_ONLY:'Живой подбор пока открыт только для владельца стенда.',JOB_CANCELLED:'Предыдущий подбор был отменён. Начните новый.',JOB_RETRY_UNAVAILABLE:'Повторный подбор недоступен. Отмените задачу и измените параметры.',VERIFY_REQUIRED:'Требуется повторная проверка безопасности.',JOB_NOT_FOUND:'Серверная задача не найдена. Возможно, изменилось подключение или срок хранения истёк.',JOB_UNAVAILABLE:'Серверная очередь временно недоступна.',JOB_QUEUE_FULL:'Сейчас слишком много подборов. Попробуйте позже.',INVALID_PROFILE:'Сервер не принял параметры меню.'})[data?.code]||'Не удалось получить состояние серверной задачи.');error.code=data?.code||'JOB_HTTP';error.status=r.status;throw error}
  return data;
 }
 async function cancelServerJob(){
@@ -441,7 +442,7 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
   }catch(e){
    // These failures prove that the server did not start a job. Keep the token
    // on a lost response: the accepted start may otherwise be charged twice.
-   if(!ref.confirmed&&serverJob?.token===ref.token&&['JOB_VERIFICATION_BEFORE_SEND','VERIFY_REQUIRED','JOB_CANCELLED','JOB_ALREADY_ACTIVE','JOB_START_LIMIT','INVALID_PROFILE'].includes(e.code))clearServerJob();
+   if(!ref.confirmed&&serverJob?.token===ref.token&&['JOB_VERIFICATION_BEFORE_SEND','VERIFY_REQUIRED','JOB_CANCELLED','JOB_ALREADY_ACTIVE','JOB_START_LIMIT','JOB_QUEUE_FULL','INVALID_PROFILE'].includes(e.code))clearServerJob();
    throw e;
   }
  };

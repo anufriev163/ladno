@@ -654,7 +654,9 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),path=url.pathname,origin=req.headers.get('Origin')||'';
   const staging=env.STAGING_ORIGIN!==undefined;
-  const allowedOrigin=staging?env.STAGING_ORIGIN:ORIGIN;
+  const vps=!staging&&typeof env.VPS_ORIGIN==='string'&&url.origin===env.VPS_ORIGIN;
+  const allowedOrigin=staging?env.STAGING_ORIGIN:vps?env.VPS_ORIGIN:ORIGIN;
+  if(env.VPS_ORIGIN&&!vps)return json({code:'VPS_ORIGIN_MISMATCH'},503);
   if(staging&&(!/^https:\/\/ladno-staging\.[a-z0-9-]+\.workers\.dev$/.test(allowedOrigin)||url.origin!==allowedOrigin))return json({code:'STAGING_ORIGIN_MISMATCH'},503);
   const send=(data,status=200)=>json(data,status,origin,allowedOrigin);
   if(origin&&origin!==allowedOrigin)return send({error:'Origin not allowed'},403);
@@ -663,15 +665,16 @@ export default {
    return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowedOrigin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Menu-Session','Access-Control-Max-Age':'600','Vary':'Origin'}})
   }
   const session=sessionConfig(env);
+  const jobEnabled=!!env.MENU_JOB&&(vps?!!env.SESSION_SIGNING_KEY:session.required&&session.configured);
   const pilot=staging&&stagingPilotOnly(env);
   const pilotRun=pilot?pilotId(env):'';
   const ready=(!staging||env.STAGING_AI_ENABLED==='true'&&(!pilot||!!pilotRun))&&!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
   const readPaused=staging&&pilot&&!!pilotRun&&!!env.MENU_JOB&&!!env.MENU_QUOTA&&session.required&&session.configured;
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&!ready?{stageStatus:'generation-paused',...(readPaused?{jobStatusAvailable:true}:{})}:{}),version:'cloudflare-v18',api:3,model:providerModel,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&!ready?{stageStatus:'generation-paused',...(readPaused?{jobStatusAvailable:true}:{})}:{}),version:vps?'vps-v1':'cloudflare-v18',api:3,model:providerModel,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(jobEnabled?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==allowedOrigin)return send({error:'Origin required'},403);
    const readOnly=!ready&&readPaused&&path==='/api/jobs/status';
-   if((!ready&&!readOnly)||!env.MENU_JOB||!session.required||!session.configured)return send({code:'NOT_CONFIGURED'},503);
+   if((!ready&&!readOnly)||!jobEnabled)return send({code:'NOT_CONFIGURED'},503);
    if(!['/api/jobs/start','/api/jobs/status','/api/jobs/cancel','/api/jobs/ack','/api/jobs/retry'].includes(path))return send({error:'Not found'},404);
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
    let body;try{body=await readJSON(req)}catch(e){return send({code:e.message==='size'?'PAYLOAD_TOO_LARGE':'INVALID_PROFILE'},e.message==='size'?413:400)}
@@ -681,18 +684,18 @@ export default {
    if(testHeader&&!diagnostic)return send({error:'Invalid diagnostic key'},403);
    if(pilot&&(testHeader||action==='retry'&&env.STAGING_PILOT_RESUME_ID!==pilotRun))return send({code:'PILOT_WEEK_ONLY'},403);
    if(action==='start'||action==='retry'){
-    if(!diagnostic){try{if(!await verifySession(req,env))return send({code:'VERIFY_REQUIRED'},403)}catch{return send({code:'VERIFY_UNAVAILABLE'},503)}}
+    if(!vps&&!diagnostic){try{if(!await verifySession(req,env))return send({code:'VERIFY_REQUIRED'},403)}catch{return send({code:'VERIFY_UNAVAILABLE'},503)}}
     const payload=body.payload;
     if(action==='start'&&(!validInput(payload)||payload.mode!=='generate'||payload.profile.days.length<2||payload.profile.packageRemainders!==undefined||Object.entries(payload.profile.quantityLimits).some(([id,n])=>n>ingredientLimit(id,'quantityLimits',payload.profile.days.length))))return send({code:'INVALID_PROFILE'},400);
     if(pilot&&action==='start'&&(payload.profile.days.length!==7||payload.profile.meals.length!==3||!['Завтрак','Обед','Ужин'].every(m=>payload.profile.meals.includes(m))))return send({code:'PILOT_WEEK_ONLY'},400);
    }
-   if(action==='status'){const reserved=await reserveAux(req,env,'jobs');if(reserved)return send(reserved.data,reserved.status)}
+   if(vps||action==='status'){const reserved=await reserveAux(req,env,'jobs');if(reserved)return send(reserved.data,reserved.status)}
    try{
     const owner=await quotaIdentity(req,env);
     const stub=env.MENU_JOB.get(env.MENU_JOB.idFromName(pilot?'pilot|'+pilotRun:diagnostic?'diagnostic|'+owner:owner));
     const reply=await stub.fetch('https://job.internal/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.token))),owner,diagnostic,readOnly,...(action==='start'?{payload:jobInput(body.payload)}:{})})});
     return send(await reply.json(),reply.status);
-   }catch{return send({code:'JOB_UNAVAILABLE'},503)}
+   }catch(e){if(vps&&e?.code==='JOB_QUEUE_FULL')return send({code:'JOB_QUEUE_FULL'},429);return send({code:'JOB_UNAVAILABLE'},503)}
   }
   if(path==='/api/session'&&req.method==='POST'){
    if(origin!==allowedOrigin)return send({error:'Origin required'},403);
@@ -712,18 +715,19 @@ export default {
    }catch{return send({error:'Verification service unavailable',code:'VERIFY_UNAVAILABLE'},503)}
   }
   if(path==='/api/products'&&req.method==='GET'){
-   if(!staging&&origin!==allowedOrigin)return send({error:'Origin required'},403);
+   if(!staging&&!vps&&origin!==allowedOrigin)return send({error:'Origin required'},403);
    const q=(new URL(req.url).searchParams.get('q')||'').trim();
    if(q.length<3||q.length>70||!/^[\p{L}\p{N} \-]+$/u.test(q))return send({suggestions:[]});
    const url=new URL('https://world.openfoodfacts.org/api/v3/taxonomy_suggestions');
    url.search=new URLSearchParams({tagtype:'ingredients',lc:'ru',string:q,limit:'25'}).toString();
    try{
-    const cached=await caches.default.match(new Request(url.toString()));if(cached){const data=await cached.json();return send(data)}
+    const cache=vps?null:caches.default;
+    const cached=await cache?.match(new Request(url.toString()));if(cached){const data=await cached.json();return send(data)}
     const reserved=await reserveAux(req,env,'products');if(reserved)return send(reserved.data,reserved.status);
     const response=await fetch(url.toString(),{headers:{'User-Agent':'Nalegke/1.0 (https://anufriev163.github.io/ladno/)'},signal:AbortSignal.timeout(6000),redirect:'manual'});
     if(!response.ok)return send({error:'Catalog temporarily unavailable'},503);
     const data=await response.json();const suggestions=[...new Set((Array.isArray(data.suggestions)?data.suggestions:[]).filter(x=>typeof x==='string'&&x.length<=70&&/[а-яё]/i.test(x)&&!/[<>]/.test(x)))].slice(0,25);
-    const payload={suggestions};await caches.default.put(new Request(url.toString()),new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=86400'}})).catch(()=>{});return send(payload)
+    const payload={suggestions};await cache?.put(new Request(url.toString()),new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=86400'}})).catch(()=>{});return send(payload)
    }catch{return send({error:'Catalog temporarily unavailable'},503)}
   }
   if(path!=='/api/menu'||req.method!=='POST')return send({error:'Not found'},404);

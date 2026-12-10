@@ -2,3 +2,5 @@
 /.wrangler/
 /artifacts/
 /node_modules/
+/.vps-build/
+/data/
