@@ -132,6 +132,14 @@ try{
    await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
    assert.equal(await checkbox.isChecked(),false);
    await width();
+   // Each budget entry must remember the screen it was opened from, even through browser history.
+   await page.locator('.shopping-budget-row').click();await heading('бюджет на продукты');
+   await page.locator('nav [data-val="settings"]').click();await heading('Настройки');
+   await page.locator('[data-act="budget-edit"]').click();await heading('бюджет на продукты');
+   await page.goBack();await heading('Настройки');
+   await page.goBack();await heading('бюджет на продукты');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('бюджет на продукты');
+   await page.getByRole('button',{name:'Назад',exact:true}).click();await heading('Покупки');
    await page.locator('nav [data-val="settings"]').click();await heading('Настройки');
    await page.locator('[data-act="budget-edit"]').click();await heading('бюджет на продукты');
    await page.locator('#budget-amount').fill('20001');await page.locator('[data-act="budget-save"]').click();
@@ -194,6 +202,29 @@ try{
    assert.deepEqual(restored.plan,[]);assert.deepEqual(restored.checked,[]);
    assert.equal(restored.localPriceBook.rows.oats.cents,12345);
    assert.equal(Object.hasOwn(restored,'serverJob'),false);
+
+   // Single-day menus must not show a dead-end replacement dialog or silently mix sources.
+   await page.evaluate(fixture=>{
+    const state={...fixture,days:[0],meals:['Завтрак'],budget:20000,plan:[fixture.plan[0]]};
+    localStorage.setItem('ladno-v1',JSON.stringify(state));
+   },seed);
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Меню на неделю');
+   await page.locator('.meal-open').click();await heading('Овсянка с бананом');
+   await page.getByRole('button',{name:'Заменить блюдо',exact:true}).click();
+   const replacement=await page.locator('h1').innerText();assert.notEqual(replacement,'Овсянка с бананом');
+   await page.reload({waitUntil:'domcontentloaded'});assert.equal(await page.locator('h1').innerText(),replacement);
+   await page.locator('nav [data-val="shopping"]').click();await heading('Покупки');
+   assert.ok(await page.locator('.grocery').count()>0);
+   await page.evaluate(fixture=>{
+    const original={...recipes[0],verifiedSteps:true};
+    const state={...fixture,source:'ai',aiRecipes:[original],days:[0],meals:['Завтрак'],budget:20000,plan:[{...fixture.plan[0],id:builtinCount}]};
+    localStorage.setItem('ladno-v1',JSON.stringify(state));
+   },seed);
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Меню на неделю');
+   await page.locator('.meal-open').click();await heading('Овсянка с бананом');
+   await page.getByRole('button',{name:'Заменить блюдо',exact:true}).click();
+   await page.getByText('В этом меню нет другого подходящего блюда того же типа.',{exact:true}).waitFor();
+   await heading('Овсянка с бананом');
    assert.deepEqual(errors,[],'uncaught browser errors');
    await context.close();count++;console.log('PASS '+item.name);
   }finally{await browser.close()}
