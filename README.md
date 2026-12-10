@@ -133,3 +133,7 @@ The dependency audit on the former Wrangler 4.44.0 resolution reported six high-
 The audit-branch candidate uses the exact [AnyModel model ID](https://anymodel.org/en/pricing) `ds/deepseek-v4.1-flash` in both environments, with bounded JSON generation and no automatic provider fallback. Existing safety, budget, quota and session validations remain unchanged. The production smoke requires a valid recipe and no observed reasoning; weekly acceptance rejects previous Haiku evidence and checks the exact candidate fingerprint. Model diagnostics describe the requested model, not an independent provider attestation.
 
 This is not a production deployment. Leave the existing paused staging pilot untouched until its continuation and cleanup are verified. Before a production migration, confirm that pending jobs can be completed without interrupting users, verify the rollback baseline and recheck the weekly acceptance prerequisites. Local integration tests use synthetic provider replies.
+
+## v18: Laguna XS 2.1
+
+The Worker pins the [zero-price AnyModel model](https://anymodel.org/en/pricing) `am/laguna-xs-2.1` with no fallback to another model. The same recipe, portion, budget, quota, and security checks still apply. The production version route identifies the requested model. Measure live generation speed before changing the weekly job structure.

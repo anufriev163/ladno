@@ -98,12 +98,12 @@ test('Turnstile verification is required; signed sessions are IP-bound and diagn
  assert.deepEqual(namespaces,['aux-session','global','diagnostic']);assert.equal(upstream,2);
 });
 
-test('DeepSeek V4.1 Flash is pinned for production and staging without a fallback',()=>{
+test('Laguna XS 2.1 is pinned for production and staging without a fallback',()=>{
  const data=fixture();
  const body=providerBody(data,data.profile,data.catalog,[]);
- assert.equal(body.model,'ds/deepseek-v4.1-flash');
+ assert.equal(body.model,'am/laguna-xs-2.1');
  const staged=providerBody(data,data.profile,data.catalog,[],{STAGING_ORIGIN:'https://ladno-staging.example.workers.dev'});
- assert.equal(staged.model,'ds/deepseek-v4.1-flash');
+ assert.equal(staged.model,'am/laguna-xs-2.1');
  assert.deepEqual(staged,body);
  assert.deepEqual(body.thinking,{type:'disabled'});
  assert.equal(Object.hasOwn(body,'reasoning_effort'),false);

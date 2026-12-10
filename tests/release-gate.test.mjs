@@ -13,8 +13,8 @@ test('each release input changes the fingerprint; diagnostics are excluded',asyn
 });
 test('weekly acceptance rejects stale, missing and unsuccessful smoke evidence',async()=>{
  const hash=await releaseFingerprint(p=>'synthetic '+p);
- const version='cloudflare-v17';
- const report={result:'passed',deployment:'deployed',version:{version},expectedVersion:version,generation:{model:'ds/deepseek-v4.1-flash',recipeValid:true,reasoningDisabled:true},releaseFingerprint:hash};
+ const version='cloudflare-v18';
+ const report={result:'passed',deployment:'deployed',version:{version},expectedVersion:version,generation:{model:'am/laguna-xs-2.1',recipeValid:true,reasoningDisabled:true},releaseFingerprint:hash};
  assert.equal(smokeMatchesRelease(report,version,hash),true);
  for(const invalid of [{...report,releaseFingerprint:undefined},{...report,result:'not_tested'},{...report,deployment:'deploy_failed'},{...report,generation:{...report.generation,model:'claude-haiku-5-5'}},{...report,generation:{...report.generation,recipeValid:false}},{...report,generation:{...report.generation,reasoningDisabled:false}}]){
   assert.equal(smokeMatchesRelease(invalid,version,hash),false);

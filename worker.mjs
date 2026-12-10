@@ -48,7 +48,7 @@ function renderCookingSteps(recipe,catalog,ingredients,availableEquipment){
  if(Object.keys(ingredients).some(id=>!used.has(id)||(heatRequired(id)&&!cooked.has(id))||contaminated.has(id)))return null;
  return {method:lines.join(' '),equipment:[...equipment]};
 }
-const providerModel='ds/deepseek-v4.1-flash';
+const providerModel='am/laguna-xs-2.1';
 const dayRepairHints=Object.freeze({
  PLAN_SHAPE:'Верни JSON с recipes: ровно один рецепт на каждый выбранный приём пищи.',
  SLOT_MAPPING:'Скопируй названия приёмов из profile.meals без изменений; сопоставь каждый с его рецептом.',
@@ -667,7 +667,7 @@ export default {
   const pilotRun=pilot?pilotId(env):'';
   const ready=(!staging||env.STAGING_AI_ENABLED==='true'&&(!pilot||!!pilotRun))&&!!env.ANYMODEL_API_KEY&&!!env.MENU_QUOTA&&(!session.required||session.configured);
   const readPaused=staging&&pilot&&!!pilotRun&&!!env.MENU_JOB&&!!env.MENU_QUOTA&&session.required&&session.configured;
-  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&!ready?{stageStatus:'generation-paused',...(readPaused?{jobStatusAvailable:true}:{})}:{}),version:'cloudflare-v17',api:3,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
+  if(req.method==='GET'&&['/health','/version'].includes(path))return send({ready,...(staging&&!ready?{stageStatus:'generation-paused',...(readPaused?{jobStatusAvailable:true}:{})}:{}),version:'cloudflare-v18',api:3,model:providerModel,...(session.required&&session.configured?{turnstileSiteKey:env.TURNSTILE_SITE_KEY}:{}),capabilities:['generate-recipes','select-recipes','custom-products','product-search','diagnostics','zero-budget','expanded-catalog','bounded-direct-generation','weekly-package-budget','structured-recipe-steps','signed-menu-sessions',...(env.MENU_JOB&&session.required&&session.configured?['durable-weekly-jobs']:[])],foodIds:[...ids,...Object.keys(expandedCatalog)]});
   if(path.startsWith('/api/jobs/')&&req.method==='POST'){
    if(origin!==allowedOrigin)return send({error:'Origin required'},403);
    const readOnly=!ready&&readPaused&&path==='/api/jobs/status';

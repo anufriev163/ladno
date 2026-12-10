@@ -27,7 +27,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
    redirectedCalls++;return new Response(null,{status:307,headers:{Location:'https://redirect-target.invalid/'}});
   }
   if(request.url!=='https://anymodel.org/v1/chat/completions'||request.method!=='POST'){unexpectedCalls++;return new Response('Blocked external request',{status:503})}
-  const body=await request.json();assert.equal(body.model,'ds/deepseek-v4.1-flash');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
+  const body=await request.json();assert.equal(body.model,'am/laguna-xs-2.1');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
   providerCalls++;
   return Response.json({choices:[{message:{content:JSON.stringify({recipes:recipes()})}}]});
  }
