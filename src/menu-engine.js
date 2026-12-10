@@ -197,5 +197,5 @@ for(let attempt=0;attempt<85;attempt++){
  if(score<bestScore){bestScore=score;best=plan}
 }
 if(!best)return Number.isFinite(lowest)?'Не удалось уложиться в '+money(s.budget)+'. Самый доступный найденный вариант — '+money(lowest)+'. Увеличьте бюджет или выберите меньше дней или приёмов пищи.':'Из готовых рецептов не получилось собрать полную неделю с этими параметрами. Попробуйте выбрать меньше дней или приёмов пищи.';
-recipes.splice(builtinCount);s.plan=applyWishes(best);delete s.weeklyBackup;s.aiRecipes=recipes.slice(builtinCount);s.editingQuiz=false;s.source='local';s.aiNote='';s.checked=[];s.checkedAmounts={};s.view=generationTab||'shopping';s.error='';save();if(!aiBusy)render();return null}
+recipes.splice(builtinCount);s.plan=applyWishes(best);delete s.weeklyBackup;s.aiRecipes=recipes.slice(builtinCount);s.editingQuiz=false;s.source='local';s.aiNote='';s.checked=[];s.checkedAmounts={};purchaseBaseline=null;s.view=generationTab||'shopping';s.error='';save();if(!aiBusy)render();return null}
 

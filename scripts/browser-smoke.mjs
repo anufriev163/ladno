@@ -88,6 +88,26 @@ try{
    assert.equal(await checkbox.getAttribute('data-smoke-identity'),'retained');assert.equal(await checkbox.evaluate(el=>el.closest('.grocery').classList.contains('done')),true);
    await checkbox.uncheck();assert.equal(await progress.getAttribute('value'),'0');assert.equal(await checkbox.getAttribute('data-smoke-identity'),'retained');await checkbox.check();
    assert.equal(await progress.getAttribute('value'),'1');
+
+   // A passive save in another tab must not overwrite newly bought items.
+   const secondTab=await context.newPage();
+   await secondTab.goto(base+'/');
+   const banana='input[data-check="banana"]';
+   await secondTab.locator(banana).check();
+   await page.locator('nav [data-val="settings"]').click();await heading('Настройки');
+   await page.locator('nav [data-val="shopping"]').click();await heading('Покупки');
+   assert.equal(await page.locator(banana).isChecked(),true);
+   assert.equal(await checkbox.isChecked(),true);
+   // Observe additions and removals from the other tab without reloading.
+   await checkbox.uncheck();
+   await secondTab.locator('input[data-check="oats"]:not(:checked)').waitFor();
+   await secondTab.locator(banana).uncheck();
+   await page.locator(banana+':not(:checked)').waitFor();
+   await checkbox.check();
+   await secondTab.locator('input[data-check="oats"]:checked').waitFor();
+   await secondTab.close();
+   assert.equal(await progress.getAttribute('value'),'1');
+
    // Simulate storage failure, then recover without losing in-memory purchase state.
    await page.evaluate(()=>{window.smokeSetItem=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='ladno-v1')throw new DOMException('Storage full','QuotaExceededError');return window.smokeSetItem.call(this,key,value)}});
    await checkbox.uncheck();assert.equal(await checkbox.isChecked(),false);

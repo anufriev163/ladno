@@ -106,7 +106,53 @@ function syncStorageNotice(){
  box.innerHTML='<p role="alert">Изменения пока не сохранены на устройстве. Не закрывайте страницу. Проверьте доступность хранилища и повторите сохранение.</p><button type="button" class="secondary" data-act="storage-retry">Повторить сохранение</button>';
  main.prepend(box);
 }
-const app=document.querySelector('#app'), money=n=>Number(n).toLocaleString('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:2})+' ₽', esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), save=()=>{try{localStorage.setItem('ladno-v1',JSON.stringify(s));setStorageUnsaved(false);return true}catch{setStorageUnsaved(true);return false}}, portions=()=>s.adults+s.childDetails.reduce((n,x)=>n+(Number.isFinite(x.portion)?x.portion:1),0), slots=()=>s.days.length*s.meals.length;
+const app=document.querySelector('#app'), money=n=>Number(n).toLocaleString('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:2})+' ₽', esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),  portions=()=>s.adults+s.childDetails.reduce((n,x)=>n+(Number.isFinite(x.portion)?x.portion:1),0), slots=()=>s.days.length*s.meals.length;
+// Merge per-item changes for the same menu without syncing each tab's current screen.
+let purchaseBaseline=null;
+function purchaseScope(state){
+ return JSON.stringify([state.plan,state.aiRecipes||[],state.adults,state.childDetails||[]]);
+}
+function purchaseMarks(state){
+ return new Map((Array.isArray(state.checked)?state.checked:[]).filter(k=>typeof k==='string').map(k=>{
+  const mark=state.checkedAmounts&&Object.hasOwn(state.checkedAmounts,k)?state.checkedAmounts[k]:null;
+  return [k,mark?{buy:mark.buy,unit:mark.unit}:null];
+ }));
+}
+function storedMenuState(){
+ try{return JSON.parse(localStorage.getItem('ladno-v1')||'null')}catch{return null}
+}
+function setPurchaseMarks(marks){
+ s.checked=[...marks.keys()];
+ s.checkedAmounts=Object.assign(Object.create(null),Object.fromEntries([...marks].filter(([,mark])=>mark)));
+}
+function mergePurchaseMarks(base,local,remote){
+ const result=new Map(remote);
+ for(const key of new Set([...base.keys(),...local.keys()])){
+  const before=base.get(key),after=local.get(key);
+  if(base.has(key)===local.has(key)&&before?.buy===after?.buy&&before?.unit===after?.unit)continue;
+  if(local.has(key))result.set(key,after);else result.delete(key);
+ }
+ return result;
+}
+function save(){
+ try{
+  const scope=purchaseScope(s),latest=purchaseBaseline?.scope===scope?storedMenuState():null;
+  if(latest?.checkedAmounts&&purchaseScope(latest)===scope){
+   setPurchaseMarks(mergePurchaseMarks(purchaseBaseline.marks,purchaseMarks(s),purchaseMarks(latest)));
+  }
+  localStorage.setItem('ladno-v1',JSON.stringify(s));
+  purchaseBaseline={scope,marks:purchaseMarks(s)};
+  setStorageUnsaved(false);return true;
+ }catch{setStorageUnsaved(true);return false}
+}
+function applyOtherTabPurchases(){
+ if(storageUnsaved||!purchaseBaseline)return false;
+ const latest=storedMenuState(),scope=purchaseScope(s);
+ if(!latest?.checkedAmounts||purchaseBaseline.scope!==scope||purchaseScope(latest)!==scope)return false;
+ const marks=purchaseMarks(latest);
+ setPurchaseMarks(mergePurchaseMarks(purchaseBaseline.marks,purchaseMarks(s),marks));
+ purchaseBaseline={scope,marks};return true;
+}
 const customAllergenKeys=()=>[...new Set(s.customAllergies.flatMap(x=>{const k=wishKey(x);return ['milk','curd','yogurt','cheese','kefir'].includes(k)?['milk','curd','yogurt','cheese','kefir']:k?[k]:[]}))];
 const allergens={'Молоко':['milk','curd','yogurt','cheese','kefir'],'Яйца':['egg'],'Глютен':['oats','flour','pasta','bread'],'Рыба':['fish'],'Орехи':[],'Арахис':[],'Соя':[],'Кунжут':[],'Морепродукты':[]};
 

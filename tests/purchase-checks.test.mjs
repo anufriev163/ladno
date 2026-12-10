@@ -25,3 +25,19 @@ test('catalog pack changes do not undo a purchase that still covers the recipe',
  assert.deepEqual(fn([{...row(1000),qty:501}],['rice'],bought).checked,[]);
  assert.deepEqual(fn([{...row(1000,'мл'),qty:430}],['rice'],bought).checked,[]);
 });
+const profileSource=readFileSync(new URL('../src/profile-and-storage.js',import.meta.url),'utf8');
+const merge=new Function(profileSource.slice(profileSource.indexOf('function mergePurchaseMarks('),profileSource.indexOf('function save(){'))+'\nreturn mergePurchaseMarks;')();
+test('a passive save from another tab does not resurrect unchecked items',()=>{
+ const mark={buy:500,unit:'г'};
+ const base=new Map([['rice',mark],['oats',mark]]);
+ const remote=new Map([['oats',mark],['banana',mark]]);
+ assert.deepEqual([...merge(base,new Map(base),remote)],[...remote]);
+});
+test('local checkbox changes are merged with different purchases made in another tab',()=>{
+ const mark={buy:500,unit:'г'},larger={buy:1000,unit:'г'};
+ const base=new Map([['rice',mark],['oats',mark]]);
+ const local=new Map([['rice',larger],['eggs',mark]]);
+ const remote=new Map([['rice',mark],['oats',mark],['banana',mark]]);
+ const result=merge(base,local,remote);
+ assert.deepEqual(result,new Map([['rice',larger],['banana',mark],['eggs',mark]]));
+});
