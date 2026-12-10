@@ -856,3 +856,8 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .footer.week-choices .footer-help{grid-column:1/-1}
 .footer.week-choices .primary,.footer.week-choices .secondary{min-width:0;min-height:44px;padding-inline:8px}
 .plan-insights[open]>.daily-nutrition{margin-top:8px}
+
+.recipe-pager{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:16px 0}
+.recipe-pager .secondary{min-height:44px;min-width:0;padding:8px 10px}
+.recipe-pager [data-direction="previous"]{grid-column:1}
+.recipe-pager [data-direction="next"]{grid-column:2}

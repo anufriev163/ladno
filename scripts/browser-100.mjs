@@ -132,6 +132,21 @@ const tests=[
   await tab(p,'settings').click();assert.equal(await p.getByText('Проверить ИИ',{exact:false}).isVisible(),false);
   await p.getByText('Дополнительно',{exact:true}).click();assert.equal(await p.getByText('Проверить ИИ',{exact:false}).isVisible(),true);
  }],
+ ['26','Блюда листаются в пределах дня, Назад открывает меню',seed,async p=>{
+  await p.locator('[data-act="menu-day"][data-val="1"]').click();
+  await firstRecipe(p);
+  assert.equal(await p.locator('.recipe-pager [data-direction="previous"]').count(),0);
+  const pager=p.getByRole('group',{name:'Другие блюда этого дня'});
+  await pager.getByRole('button',{name:'Обед',exact:true}).click();
+  assert.match(await p.locator('.recipe-kicker').textContent(),/Обед/);
+  await p.reload({waitUntil:'domcontentloaded'});
+  assert.match(await p.locator('.recipe-kicker').textContent(),/Обед/);
+  await pager.getByRole('button',{name:'Ужин',exact:true}).click();
+  assert.equal(await p.locator('.recipe-pager [data-direction="next"]').count(),0);
+  await pager.getByRole('button',{name:'Обед',exact:true}).click();
+  await act(p,'back').click();
+  assert.equal(await p.locator('[data-act="menu-day"][data-val="1"]').getAttribute('aria-pressed'),'true');
+ }],
  ['17','Недоступный ИИ не удаляет прежнее меню',quiz(14),async p=>{
   await act(p,'next').click();await p.locator('.week-submit-error').waitFor();
   await act(p,'old-menu').click();assert.deepEqual((await state(p)).plan,seed.plan);
