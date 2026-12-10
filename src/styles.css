@@ -831,3 +831,5 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
  .schedule-step .question-heading{margin-bottom:16px}
  .schedule-step h2{margin-top:20px;margin-bottom:10px}
 }
+
+.budget-summary small{display:block;color:var(--muted);margin-top:4px}
