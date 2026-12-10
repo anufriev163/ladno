@@ -48,6 +48,8 @@ const origin=stageOrigin||'https://anufriev163.github.io';
 const diagnosticKey='local-staging-diagnostic-key';
 const invite=randomBytes(18).toString('base64url'),inviteDigest=createHash('sha256').update(invite).digest('hex'),inviteKey=randomBytes(32).toString('base64url');
 let providerCalls=0,unexpectedCalls=0,verificationCalls=0,catalogCalls=0;
+let releaseAck=()=>{};
+const holdAck=recover?new Promise(resolve=>{releaseAck=resolve}):Promise.resolve();
 const attempts=[];let failSixth=recover;
 // Wrangler 4.170 bundles Miniflare 5, whose constructor takes structured options.
 const mf=new Miniflare(convertV4MiniflareOptions({
@@ -115,6 +117,7 @@ try{
    if(session)forward.cookie=session.name+'='+session.value;
   }
   if(versionOffline&&url.pathname==='/version'&&method==='GET'){trace.push({method,path:url.pathname,status:503,code:'SIMULATED_OUTAGE'});return route.fulfill({status:503,contentType:'application/json',body:'{}'});}
+  if(url.pathname==='/api/jobs/ack'&&method==='POST')await holdAck;
   const response=await mf.dispatchFetch((stageOrigin||'https://local.test')+url.pathname+url.search,{method,redirect:'manual',headers:forward,...(method==='POST'?{body:request.postData()}: {})});
   let code=null;try{const data=await response.clone().json();code=typeof data.code==='string'&&/^[A-Z_]{1,50}$/.test(data.code)?data.code:null}catch{}
   trace.push({method,path:url.pathname,status:response.status,code});
@@ -341,6 +344,7 @@ try{
   await page.locator('.plan-page .meal-open').first().waitFor({timeout:60000});
   const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
   assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
+  if(recover){assert.equal(acks,0,'The finished menu renders while acknowledgement is still delayed');releaseAck()}
   await page.waitForFunction(()=>!localStorage.getItem('ladno-server-job-v1'));
   assert.equal(starts,1);assert.equal(acks,1);assert.equal(providerCalls,recover?10:7);
   if(recover){
@@ -467,4 +471,4 @@ try{
 }catch(error){
  console.error(JSON.stringify({trace,starts,acks,providerCalls,verificationCalls,unexpectedCalls,unexpectedBrowserHosts,pageErrors:errors,ui:page?await page.locator('main').innerText({timeout:3000}).catch(()=>null):null},null,2));
  throw error;
-}finally{await browser?.close();await mf.dispose()}
+}finally{releaseAck();await browser?.close();await mf.dispose()}

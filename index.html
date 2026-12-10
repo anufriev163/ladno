@@ -1522,7 +1522,7 @@ function decodeAI(raw,catalog=null,days=s.days,full=true){
 }
 async function refreshPublicPrices(signal){
  if(STAGING_ORIGIN&&!onStaging)return;
- try{const response=await timedFetch(STAGING_ORIGIN?STAGING_ORIGIN+'/catalog-prices.json':PUBLIC_PRICE_URL,{cache:'no-store',credentials:'omit'},5000,signal);if(!response.ok)return;const data=await response.json();if(signal?.aborted)return;applyPriceRows(data.rows);s.priceReference={...priceMeta};save()}catch{}
+ try{const response=await timedFetch(STAGING_ORIGIN?STAGING_ORIGIN+'/catalog-prices.json':PUBLIC_PRICE_URL,{cache:'no-store',credentials:'omit'},onStaging?5000:1000,signal);if(!response.ok)return;const data=await response.json();if(signal?.aborted)return;applyPriceRows(data.rows);s.priceReference={...priceMeta};save()}catch{}
 }
 const baseLimits=(o,ids=originalFoodIds)=>Object.fromEntries(Object.entries(o).filter(([k])=>ids.has(k)));
 async function serverCapability(signal){
@@ -1784,7 +1784,11 @@ function requireCurrentJob(ref,base,fingerprint,signal){
  }
 }
 async function durableRequest(ref,action,payload,capability,signal){
- const session=['start','retry'].includes(action)?await menuSession(capability,signal):'';
+ let session='';
+ if(['start','retry'].includes(action)){
+  try{session=await menuSession(capability,signal)}
+  catch(e){throw Object.assign(Error(e?.message||'Не удалось пройти проверку безопасности.'),{code:'JOB_VERIFICATION_BEFORE_SEND'})}
+ }
  const r=await timedFetch(ref.base+'/api/jobs/'+action,{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Menu-Session':session}:{})},body:JSON.stringify({token:ref.token,...(payload?{payload}:{})}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'},20000,signal);
  const data=await r.json();
  if(!r.ok){const error=Error(stagingAccessError(data?.code)||({JOB_ALREADY_ACTIVE:'На этой сети уже выполняется другой подбор. Продолжите его или отмените перед новым запуском.',JOB_START_LIMIT:'Достигнут лимит новых подборов на сегодня.',PILOT_ALREADY_USED:'Пробный недельный подбор уже запускали. Новый запуск закрыт.',PILOT_WEEK_ONLY:'Для прогона выберите все семь дней, завтраки, обеды и ужины.',PILOT_OWNER_ONLY:'Живой подбор пока открыт только для владельца стенда.',JOB_CANCELLED:'Предыдущий подбор был отменён. Начните новый.',JOB_RETRY_UNAVAILABLE:'Повторный подбор недоступен. Отмените задачу и измените параметры.',VERIFY_REQUIRED:'Требуется повторная проверка безопасности.',JOB_NOT_FOUND:'Серверная задача не найдена. Возможно, изменилось подключение или срок хранения истёк.',JOB_UNAVAILABLE:'Серверная очередь временно недоступна.',INVALID_PROFILE:'Сервер не принял параметры меню.'})[data?.code]||'Не удалось получить состояние серверной задачи.');error.code=data?.code||'JOB_HTTP';error.status=r.status;throw error}
@@ -1852,7 +1856,8 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
  const fingerprint=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
  if(serverJobCancelPending)await serverJobCancelPending;
  requireCurrentJob(serverJob,capability.base,fingerprint,signal);
- if(!serverJob){
+ const freshStart=!serverJob;
+ if(freshStart){
   if(capability.paused)throw Error(STAGING_PAUSED_MESSAGE);
   if(checkOnly)throw Error('Нет сохранённого подбора.');
   serverJob={base:capability.base,token:Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join(''),fingerprint,createdAt:Date.now(),confirmed:false,status:'queued',done:0,total:payload.profile.days.length};
@@ -1861,13 +1866,25 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
  const ref=serverJob;let state;
  const readStatus=()=>durableRequest(ref,'status',null,capability,signal);
  const mutate=(action,body)=>recoverJobMutation(()=>durableRequest(ref,action,body,capability,signal),readStatus,signal);
- try{state=await recoverJobStatus(()=>durableRequest(ref,'status',null,capability,signal),signal)}catch(e){
-  if(e.code!=='JOB_NOT_FOUND')throw e;
-  if(ref.confirmed||capability.paused||checkOnly)throw e;
+ const start=async()=>{
   if(signal?.aborted)throw Error('Генерация отменена.');
-  try{state=await mutate('start',payload)}catch(first){
-   if(first.code==='JOB_CANCELLED'){if(serverJob?.token===ref.token)clearServerJob();throw first}if(first.code!=='VERIFY_REQUIRED')throw first;
-   sessionCache=null;state=await mutate('start',payload);
+  try{
+   try{return await mutate('start',payload)}catch(first){
+    if(first.code!=='VERIFY_REQUIRED')throw first;
+    sessionCache=null;return await mutate('start',payload);
+   }
+  }catch(e){
+   // These failures prove that the server did not start a job. Keep the token
+   // on a lost response: the accepted start may otherwise be charged twice.
+   if(!ref.confirmed&&serverJob?.token===ref.token&&['JOB_VERIFICATION_BEFORE_SEND','VERIFY_REQUIRED','JOB_CANCELLED','JOB_ALREADY_ACTIVE','JOB_START_LIMIT','INVALID_PROFILE'].includes(e.code))clearServerJob();
+   throw e;
+  }
+ };
+ if(freshStart)state=await start();
+ else{
+  try{state=await recoverJobStatus(readStatus,signal)}catch(e){
+   if(e.code!=='JOB_NOT_FOUND'||ref.confirmed||capability.paused||checkOnly)throw e;
+   state=await start();
   }
  }
  if(retryRequested&&!capability.paused&&state.status==='failed'&&state.canRetry){try{state=await mutate('retry',null)}catch(e){if(e.code!=='VERIFY_REQUIRED')throw e;sessionCache=null;state=await mutate('retry',null)}}
@@ -1918,8 +1935,8 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  generationTab=tab;generationError='';s.error='';
  aiBusy=true;aiError='';const token=++generationToken,startedAt=Date.now(),controller=new AbortController();generationController=controller;s.view=tab;generationStartedAt=Date.now();generationProgress='';generationDays=null;save();render();generationStatusTimer=setTimeout(()=>{if(token===generationToken&&aiBusy){const el=document.querySelector('#generation-status');if(el)el.textContent='Ещё ждём ответа. Пока оставьте вкладку открытой.'}},10000);
  try{
- if(!serverJob)await refreshPublicPrices(controller.signal);if(token!==generationToken)return;
- const capability=await serverCapability(controller.signal);if(token!==generationToken)return;
+ const [capability]=await Promise.all([serverCapability(controller.signal),serverJob?null:refreshPublicPrices(controller.signal)]);
+ if(token!==generationToken)return;
  if(!menuIsCurrent()){renderMenuConflict();return}
  if(capability.mode==='staging-login')throw Error(STAGING_LOGIN_MESSAGE);
  const stagePaused=onStaging&&(capability.mode==='staging-paused'||capability.paused);
@@ -1949,7 +1966,7 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  if(!menuIsCurrent()){renderMenuConflict();return}
  renewMenuRevision();
  recipes.splice(baseCount);recipes.push(...result.fresh);s.aiRecipes=result.fresh;s.plan=result.plan;delete s.weeklyBackup;s.customProductsSupported=!!capability.customProducts;s.aiRecipes=recipes.slice(builtinCount);s.editingQuiz=false;s.source='ai';s.aiNote=result.note;s.checked=[];s.checkedAmounts={};purchaseBaseline=null;s.error='';
- if(result.serverJobRef&&save()){try{const stored=JSON.parse(localStorage.getItem('ladno-v1')||'null');if(JSON.stringify(stored?.plan)===JSON.stringify(s.plan)&&JSON.stringify(stored?.aiRecipes)===JSON.stringify(s.aiRecipes))await acknowledgeServerJob(result.serverJobRef)}catch{}}
+ if(result.serverJobRef&&save()){try{const stored=JSON.parse(localStorage.getItem('ladno-v1')||'null');if(JSON.stringify(stored?.plan)===JSON.stringify(s.plan)&&JSON.stringify(stored?.aiRecipes)===JSON.stringify(s.aiRecipes))void acknowledgeServerJob(result.serverJobRef).then(()=>{if(!serverJob&&!aiBusy&&['plan','shopping'].includes(s.view))render()})}catch{}}
  }catch(e){
  if(token!==generationToken)return;generationError=e.message||'не удалось составить меню с ИИ. попробуйте ещё раз.';
  }
