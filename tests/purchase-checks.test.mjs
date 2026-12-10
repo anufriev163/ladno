@@ -17,3 +17,11 @@ test('missing, removed or malformed saved purchase quantities cannot stay checke
  assert.deepEqual(fn([row(500)],['rice'],{rice:{buy:'500',unit:'г'}}).checked,[]);
  assert.deepEqual(fn([row(500)],['rice'],null).checked,[]);
 });
+
+test('catalog pack changes do not undo a purchase that still covers the recipe',()=>{
+ const bought={rice:{buy:500,unit:'г'}};
+ assert.deepEqual(fn([{...row(1000),qty:430}],['rice'],bought).checked,['rice']);
+ assert.equal(fn([{...row(1000),qty:430}],['rice'],bought).amounts.rice.buy,500);
+ assert.deepEqual(fn([{...row(1000),qty:501}],['rice'],bought).checked,[]);
+ assert.deepEqual(fn([{...row(1000,'мл'),qty:430}],['rice'],bought).checked,[]);
+});

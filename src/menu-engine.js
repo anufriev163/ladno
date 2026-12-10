@@ -1,14 +1,15 @@
 function extraAllergyConflict(x){const n=norm(x.name);const terms={'Молоко':/молок|творог|йогурт|сыр|сливк|кефир/,'Яйца':/яйц|яич/,'Глютен':/пшениц|хлеб|макарон|мук|печенье|печеньк|овсян/,'Рыба':/рыб|минтай|лосос|семг|треск/,'Орехи':/орех|миндал|фундук|кешью|фисташ/,'Арахис':/арахис/,'Соя':/соя|соев/,'Кунжут':/кунжут|тахин/,'Морепродукты':/кревет|мидии|кальмар|краб/};return s.allergies.some(a=>terms[a]?.test(n))}
 function allowed(r){if(!r||!r.ingredients||typeof r.ingredients!=='object')return false;const keys=Object.keys(r.ingredients);if(!keys.length||keys.some(k=>!Object.hasOwn(food,k)||k.startsWith('extra_')||productExcluded(k)||customId(k)&&!customAllowed(k)||Object.hasOwn(wishFood,k)&&!wishSafe(k)))return false;if(s.allergies.some(a=>['Орехи','Арахис','Соя','Кунжут','Морепродукты'].includes(a))&&keys.some(k=>['bread','pasta','flour','oats','oil','cheese','yogurt','curd','fish','beans','chickpea','peas','kefir','millet'].includes(k)))return false;if(keys.some(k=>nameBlocked(food[k]?.[0]||k))||nameBlocked(r.name)||nameBlocked(r.method||''))return false;if(keys.some(k=>s.dislikes.includes(k)||customAllergenKeys().includes(k)||s.allergies.some(a=>(allergens[a]||[]).includes(k))))return false;if(s.diet==='Веганское'&&keys.some(k=>['egg','chicken','fish','turkey','pork','milk','curd','yogurt','cheese','kefir'].includes(k)))return false;if(s.diet==='Вегетарианское'&&keys.some(k=>['chicken','fish','turkey','pork'].includes(k)))return false;if(s.diet==='Без мяса'&&keys.some(k=>['chicken','turkey','pork'].includes(k)))return false;if(s.diet==='Низкоуглеводное'&&keys.some(k=>['oats','rice','buck','pasta','potato','flour','bread','banana','apple','millet','chickpea'].includes(k)))return false;if(r.equipment){if(!r.equipment.every(k=>s.equipment.includes(k)))return false}else if(!s.equipment.includes('Плита')&&r.time>5)return false;return true}
 function basket(plan=s.plan,list=recipes){const servingCount=portions(),out=Object.create(null);for(const p of plan){const r=list[p.id];if(!r)continue;for(const [k,v] of Object.entries(r.ingredients))out[k]=(out[k]||0)+v*servingCount}return Object.entries(out).filter(([k])=>food[k]).map(([k,qty])=>{const [name,rate,cat,pack,unit='г']=food[k];const product=selectedProduct(k),row=priceRow(k),size=row.package;const packs=Math.ceil(qty/size),buy=packs*size,cents=centsForPurchase(qty,row),price=cents===null?null:cents/100;return{k,name,qty,buy,unit,cat,price,cents,packs,product}})}
-// Keep purchase checks tied to a quantity, not merely an ingredient ID.
+// A purchase covers the recipe quantity, even if the shop later changes its pack size.
 function reconcilePurchaseChecks(rows,checked,previous){
  const legacy=previous===undefined;
  const amounts=Object.create(null),keys=[],wanted=new Set(Array.isArray(checked)?checked:[]);
  for(const row of rows){
   if(!wanted.has(row.k)||!Number.isFinite(row.buy)||row.buy<=0)continue;
   const old=legacy?{buy:row.buy,unit:row.unit}:previous&&Object.hasOwn(previous,row.k)?previous[row.k]:null;
-  if(!old||old.unit!==row.unit||!Number.isFinite(old.buy)||old.buy<row.buy)continue;
+  const need=Number.isFinite(row.qty)&&row.qty>0?row.qty:row.buy;
+  if(!old||old.unit!==row.unit||!Number.isFinite(old.buy)||old.buy+1e-8<need)continue;
   keys.push(row.k);amounts[row.k]={buy:old.buy,unit:old.unit};
  }
  return {checked:keys,amounts};

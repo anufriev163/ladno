@@ -117,6 +117,29 @@ try{
    const copied=await page.evaluate(()=>window.copiedShoppingList);
    assert.match(copied,/— 1,001 кг/);
    assert.equal(cents(copied.split('\n').at(-1)),totalCents);
+
+   // In the store, hiding bought products must also show the amount still to spend.
+   if(!await checkbox.isChecked())await checkbox.check();
+   const remainingButton=page.getByRole('button',{name:'Осталось купить',exact:true});
+   const allButton=page.getByRole('button',{name:'Все продукты',exact:true});
+   await remainingButton.click();
+   assert.equal(await page.locator('.shopping-total small').textContent(),'Осталось купить на');
+   assert.equal(await oatsRow.isVisible(),false);
+   assert.equal(cents(await page.locator('.shopping-total .amount').innerText()),totalCents-12345);
+   await page.getByRole('button',{name:'Копировать оставшиеся продукты'}).click();
+   await page.getByRole('button',{name:'Скопировано',exact:true}).waitFor();
+   const remainingCopy=await page.evaluate(()=>window.copiedShoppingList);
+   assert.doesNotMatch(remainingCopy,/овсяные хлопья/i);
+   assert.equal(cents(remainingCopy.split('\n').at(-1)),totalCents-12345);
+   const nextBox=page.locator('.grocery:visible input[data-check]').first();
+   const nextPrice=cents(await nextBox.locator('xpath=ancestor::div[contains(@class,"grocery")][1]').locator('.price').innerText());
+   await nextBox.check();
+   assert.equal(cents(await page.locator('.shopping-total .amount').innerText()),totalCents-12345-nextPrice);
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
+   assert.equal(await remainingButton.getAttribute('aria-pressed'),'true');
+   assert.equal(cents(await page.locator('.shopping-total .amount').innerText()),totalCents-12345-nextPrice);
+   await allButton.click();assert.equal(cents(await page.locator('.shopping-total .amount').innerText()),totalCents);
+   assert.equal(await checkbox.isChecked(),true);
    const savedPrice=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).localPriceBook);
    assert.equal(savedPrice.city,'Самара');assert.equal(savedPrice.rows.oats.cents,12345);assert.equal(savedPrice.rows.oats.pack,1001);
    await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
@@ -127,10 +150,12 @@ try{
    const bought=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).checkedAmounts.oats.buy);
    assert.ok(bought<5000);
    await page.evaluate(()=>{const state=JSON.parse(localStorage.getItem('ladno-v1'));state.localPriceBook.rows.oats.pack=5000;localStorage.setItem('ladno-v1',JSON.stringify(state));});
+   // Bigger packaging alone does not mean the previously bought quantity is insufficient.
    await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
-   assert.equal(await checkbox.isChecked(),false);
+   assert.equal(await checkbox.isChecked(),true);
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).checkedAmounts.oats.buy),bought);
    await page.reload({waitUntil:'domcontentloaded'});await heading('Покупки');
-   assert.equal(await checkbox.isChecked(),false);
+   assert.equal(await checkbox.isChecked(),true);
    await width();
    // Each budget entry must remember the screen it was opened from, even through browser history.
    await page.locator('.shopping-budget-row').click();await heading('бюджет на продукты');
