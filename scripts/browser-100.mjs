@@ -115,6 +115,23 @@ const tests=[
   assert.equal(await p.locator('[data-val="remaining"]').getAttribute('aria-pressed'),'true');
   await checkbox(p).check();await act(p,'dismiss-mark').click();assert.ok((await state(p)).checked.includes('oats'));
  }],
+ ['24','С расписания можно сразу к бюджету и обратно',quiz(3),async p=>{
+  await act(p,'week-budget').click();
+  await p.getByRole('heading',{name:'Сколько хотите потратить?',exact:true}).waitFor();
+  await reload(p);await act(p,'back').click();
+  await p.getByRole('heading',{name:'На какие дни готовим?',exact:true}).waitFor();
+  await act(p,'next').click();
+  await p.getByRole('heading',{name:'Что хочется на этой неделе?',exact:true}).waitFor();
+ }],
+ ['25','Детали меню, покупок и настройки не мешают основному потоку',seed,async p=>{
+  const details=p.getByText('Подробнее о меню',{exact:true});
+  assert.equal(await p.locator('.daily-nutrition').isVisible(),false);
+  await details.click();assert.equal(await p.locator('.daily-nutrition').isVisible(),true);
+  await tab(p,'shopping').click();assert.equal(await p.getByText('Источники цен',{exact:true}).isVisible(),false);
+  await p.getByText('Магазины и цены',{exact:true}).click();assert.equal(await p.getByText('Источники цен',{exact:true}).isVisible(),true);
+  await tab(p,'settings').click();assert.equal(await p.getByText('Проверить ИИ',{exact:false}).isVisible(),false);
+  await p.getByText('Дополнительно',{exact:true}).click();assert.equal(await p.getByText('Проверить ИИ',{exact:false}).isVisible(),true);
+ }],
  ['17','Недоступный ИИ не удаляет прежнее меню',quiz(14),async p=>{
   await act(p,'next').click();await p.locator('.week-submit-error').waitFor();
   await act(p,'old-menu').click();assert.deepEqual((await state(p)).plan,seed.plan);

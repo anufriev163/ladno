@@ -850,3 +850,9 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .shopping-undo button{min-height:44px;min-width:44px;padding:4px;font-size:.8125rem;font-weight:700;color:inherit}
 
 .offline-readiness{margin:4px 0 0;color:#516841}
+
+/* Weekly setup: one clear default action, preferences remain optional. */
+.footer.week-choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.footer.week-choices .footer-help{grid-column:1/-1}
+.footer.week-choices .primary,.footer.week-choices .secondary{min-width:0;min-height:44px;padding-inline:8px}
+.plan-insights[open]>.daily-nutrition{margin-top:8px}

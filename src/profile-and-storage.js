@@ -24,13 +24,14 @@ const LAST_STEP=14;
 if(!s.profileFlowV1){s.profileComplete=!!s.plan.length||s.view!=='quiz';s.weeklySetup=false;if(!s.profileComplete&&s.step)s.step=2;s.profileFlowV1=true}
 s.profileComplete=!!s.profileComplete;s.weeklySetup=!!s.weeklySetup;s.healthRestriction=['Нет','Есть рекомендации врача','Не уверен'].includes(s.healthRestriction)?s.healthRestriction:'Нет';
 s.preferenceDraft=Object.fromEntries(['likes','dislikes','weekLikes','weekDislikes'].map(k=>[k,typeof s.preferenceDraft?.[k]==='string'?s.preferenceDraft[k].slice(0,70):'']));
-const quizSteps=()=>s.weeklySetup?[3,12,13,14]:s.editingQuiz?[2,7,8,9,6,10,11,5,1]:[2,7,9,6,5,1];
+s.weeklyTasteSkipped=s.weeklyTasteSkipped===true;
+const quizSteps=()=>s.weeklySetup?(s.weeklyTasteSkipped?[3,14]:[3,12,13,14]):s.editingQuiz?[2,7,8,9,6,10,11,5,1]:[2,7,9,6,5,1];
 const quizStep=n=>n===0?0:s.weeklySetup&&n===9?9:quizSteps().includes(n)?n:quizSteps()[0];s.step=quizStep(s.step);
 const quizIndex=()=>s.weeklySetup&&s.step===9?quizSteps().length:quizSteps().indexOf(s.step)+1;
 const nextStep=()=>{const steps=quizSteps();return steps[quizIndex()]??steps[steps.length-1]};
 const previousStep=()=>quizSteps()[quizIndex()-2]??0;
 const weeklyKeys=['days','meals','budget','tasteWant','tasteAvoid','weekLikes','weekDislikes','weekCustomLikes','weekCustomDislikes'];
-function restoreWeekly(){clearWeeklyResume();if(s.weeklyBackup){for(const k of weeklyKeys)if(Object.hasOwn(s.weeklyBackup,k))s[k]=s.weeklyBackup[k];delete s.weeklyBackup}s.weeklySetup=false;s.preferenceDraft.weekLikes='';s.preferenceDraft.weekDislikes='';syncCustomProducts()}
+function restoreWeekly(){clearWeeklyResume();if(s.weeklyBackup){for(const k of weeklyKeys)if(Object.hasOwn(s.weeklyBackup,k))s[k]=s.weeklyBackup[k];delete s.weeklyBackup}s.weeklySetup=false;s.weeklyTasteSkipped=false;s.preferenceDraft.weekLikes='';s.preferenceDraft.weekDislikes='';syncCustomProducts()}
 function startWeekly(){if(!s.profileComplete){s.view='quiz';s.weeklySetup=false;s.step=0;render();return}restoreWeekly();s.weeklyBackup=Object.fromEntries(weeklyKeys.map(k=>[k,JSON.parse(JSON.stringify(s[k]))]));s.weekLikes=[];s.weekDislikes=[];s.weekCustomLikes=[];s.weekCustomDislikes=[];s.tasteWant=[];s.tasteAvoid=[];s.preferenceDraft.weekLikes='';s.preferenceDraft.weekDislikes='';s.weeklySetup=true;s.weeklyReturn=s.view==='shopping'?'shopping':'plan';s.view='quiz';s.step=3;s.search='';generationError='';render();window.scrollTo(0,0)}
 function finishProfile(){const editing=s.editingQuiz;s.profileComplete=true;s.weeklySetup=false;s.step=0;s.view=editing?'settings':'plan';s.editingQuiz=false;s.error='';generationError='';if(!editing){startWeekly();return}render();window.scrollTo(0,0)}
 function saveBioFields(){const p=s.nutritionProfile,read=(id,min,max)=>{const el=document.querySelector(id),v=el?.value.trim();if(!v)return null;const n=Number(v);if(!Number.isFinite(n)||n<min||n>max||(id==='#profile-age'&&!Number.isInteger(n)))throw Error('проверьте возраст, рост и вес');return n};try{const age=read('#profile-age',18,120);s.nutritionProfile={...p,age,height:read('#profile-height',100,250),weight:read('#profile-weight',30,350),activity:document.querySelector('#profile-activity')?.value||'не указано',body:document.querySelector('#profile-body')?.value||'не указано',share:false};return true}catch(e){inlineError('bio-error',e.message);return false}}
