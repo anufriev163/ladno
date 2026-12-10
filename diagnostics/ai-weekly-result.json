@@ -1,7 +1,7 @@
 {
-  "checkedAt": "2026-11-26T15:33:49.049Z",
-  "runId": "45850287532",
-  "commit": "b54c9ea9d3c7653e789c3098967320ef1adeedb5",
+  "checkedAt": "2026-12-10T08:23:04.287Z",
+  "runId": "48504064424",
+  "commit": "fb635afc5f909bbd97e0858dc71a220cf6a00294",
   "fixture": {
     "adults": 1,
     "days": 7,
@@ -16,105 +16,83 @@
       "Плита"
     ]
   },
-  "result": "acceptance_error",
+  "result": "passed",
   "version": {
     "status": 200,
     "ready": true,
-    "version": "cloudflare-v7"
+    "version": "cloudflare-v18"
   },
-  "expectedVersion": "cloudflare-v7",
+  "expectedVersion": "cloudflare-v18",
+  "releaseFingerprint": "5b9325cb86a8c26a6e23fceb1d174b78b6ecc3cdf6989047446b10ee2eb75173",
   "request": {
     "valid": true,
     "catalogSize": 28,
     "slots": 21,
     "personalDataIncluded": false
   },
-  "parts": [
-    {
-      "days": [
-        0
-      ],
-      "catalogSize": 28,
-      "requestBytes": 4415,
-      "status": 200,
-      "cors": true,
-      "ms": 7825,
-      "code": null,
-      "reason": null,
-      "reasoningDisabled": true,
-      "serverValidation": true
-    },
-    {
-      "days": [
-        1
-      ],
-      "catalogSize": 28,
-      "requestBytes": 4501,
-      "status": 200,
-      "cors": true,
-      "ms": 7770,
-      "code": null,
-      "reason": null,
-      "reasoningDisabled": true,
-      "serverValidation": true
-    },
-    {
-      "days": [
-        2
-      ],
-      "catalogSize": 28,
-      "requestBytes": 4514,
-      "status": 200,
-      "cors": true,
-      "ms": 8587,
-      "code": null,
-      "reason": null,
-      "reasoningDisabled": true,
-      "serverValidation": true
-    },
-    {
-      "days": [
-        3
-      ],
-      "catalogSize": 28,
-      "requestBytes": 4523,
-      "status": 200,
-      "cors": true,
-      "ms": 6806,
-      "code": null,
-      "reason": null,
-      "reasoningDisabled": true,
-      "serverValidation": true
-    },
-    {
-      "days": [
-        4
-      ],
-      "catalogSize": 28,
-      "requestBytes": 4528,
-      "status": 422,
-      "cors": true,
-      "ms": 16823,
-      "code": "MODEL_PLAN",
-      "reason": "INGREDIENT_QUANTITY",
-      "ingredient": "rice",
-      "max": 120
-    },
-    {
-      "days": [
-        4
-      ],
-      "catalogSize": 28,
-      "requestBytes": 4701,
-      "status": 429,
-      "cors": true,
-      "ms": 255,
-      "code": "DAILY_LIMIT",
-      "reason": null,
-      "ingredient": null,
-      "max": null
-    }
-  ],
-  "durationMs": 48076,
-  "error": "DAILY_LIMIT"
+  "job": {
+    "states": [
+      {
+        "status": "running",
+        "done": 0,
+        "code": null,
+        "ms": 932
+      },
+      {
+        "status": "running",
+        "done": 1,
+        "code": null,
+        "ms": 10497
+      },
+      {
+        "status": "running",
+        "done": 2,
+        "code": null,
+        "ms": 23322
+      },
+      {
+        "status": "running",
+        "done": 3,
+        "code": null,
+        "ms": 29751
+      },
+      {
+        "status": "running",
+        "done": 4,
+        "code": null,
+        "ms": 39375
+      },
+      {
+        "status": "running",
+        "done": 5,
+        "code": null,
+        "ms": 48948
+      },
+      {
+        "status": "running",
+        "done": 6,
+        "code": null,
+        "ms": 61756
+      },
+      {
+        "status": "done",
+        "done": 7,
+        "code": null,
+        "ms": 77757
+      }
+    ],
+    "duplicateStartVerified": true,
+    "cleanup": true,
+    "serverValidation": true
+  },
+  "client": {
+    "slots": 21,
+    "uniqueRecipes": 21,
+    "cost": 2009.29,
+    "missingPrices": 0,
+    "items": 15,
+    "planValid": true,
+    "restrictionsVerified": true
+  },
+  "durationMs": 77836
 }
