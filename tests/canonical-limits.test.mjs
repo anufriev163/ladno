@@ -10,9 +10,9 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const cap={mode:'generate',foodIds:new Set([...ids,...Object.keys(expandedCatalog)]),customProducts:true,zeroBudget:true,weeklyPackageBudget:true,recipeSteps:true};
 const seed={quizV2:true,profileFlowV1:true,profileComplete:true,recipeV4:true,recipeV5:true,wishesV1:true,wishesV2:true,weekFlowV2:true,view:'plan',store:'Пятёрочка',storeChoices:['Пятёрочка'],adults:1,budget:4500,days:[0,1,2,3,4,5,6],meals:['Завтрак','Обед','Ужин'],equipment:['Плита'],diet:'Без ограничений',allergies:[],dislikes:[],style:'Разнообразие'};
-function payload(overrides={}){
+function payload(overrides={},options={}){
  const app={innerHTML:'',addEventListener(){}};
- return new Function('document','localStorage','location','window','cap',js+'\nreturn buildAIRequest("",100000,cap);')({querySelector:()=>app},{getItem:()=>JSON.stringify({...seed,...overrides}),setItem(){}},{hostname:'anufriev163.github.io',origin:'https://anufriev163.github.io'},{scrollTo(){}},cap);
+ return new Function('document','localStorage','location','window','cap','requestOptions',js+'\nreturn buildAIRequest("",100000,cap,requestOptions);')({querySelector:()=>app},{getItem:()=>JSON.stringify({...seed,...overrides}),setItem(){}},{hostname:'anufriev163.github.io',origin:'https://anufriev163.github.io'},{scrollTo(){}},cap,options);
 }
 for(let n=1;n<=7;n++)for(const diet of ['Без ограничений','Веганское','Без мяса','Низкоуглеводное'])for(const allergies of [[],['Молоко']]){
  test('canonical portions / '+n+' days / '+diet+' / '+(allergies[0]||'none'),()=>{
@@ -62,4 +62,29 @@ test('auxiliary limits do not charge generation quota',async()=>{
  const reserve=()=>q.fetch(new Request('https://quota.internal/reserve',{method:'POST',body:JSON.stringify({id:'job_test_1234',ip})}));
  assert.equal((await reserve()).status,200);
  assert.equal(state.get('state').used,1);
+});
+
+test('a kitchen without heating does not offer raw rice or meat to the model',()=>{
+ for(const equipment of [[],['Блендер']]){
+  const data=payload({equipment});
+  assert.ok(validInput(data));
+  for(const id of ['rice','chicken','egg','user_001rky2m'])assert.equal(Object.hasOwn(data.catalog,id),false,id);
+  assert.ok(Object.hasOwn(data.catalog,'apple'));
+ }
+ const cooked=payload({equipment:['Микроволновка']});
+ assert.ok(validInput(cooked));assert.ok(Object.hasOwn(cooked.catalog,'rice'));
+});
+
+test('checking an older saved job can rebuild its previous catalog',()=>{
+ const old=payload({equipment:[]},{keepPreviousCatalog:true});
+ assert.ok(validInput(old));assert.ok(Object.hasOwn(old.catalog,'rice'));
+ assert.ok(!Object.hasOwn(payload({equipment:[]}).catalog,'rice'));
+});
+
+test('the 10,000-ruble plan for four people passes the server input contract',()=>{
+ const data=payload({adults:4,budget:10000,meals:['Завтрак','Обед','Ужин','Перекусы']});
+ assert.ok(validInput(data));
+ assert.equal(data.profile.days.length,7);
+ assert.equal(data.profile.servings,4);
+ assert.equal(data.profile.budget,10000);
 });

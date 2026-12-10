@@ -90,8 +90,10 @@ function decodeSelection(raw,candidates){
  const err=auditPlan(plan);if(err)throw Error(err);
  return {fresh:[],plan,cost:total(plan),note:typeof raw.note==='string'?raw.note.slice(0,700):''};
 }
-function buildAIRequest(correction='',timeout=100000,capability={mode:'legacy',foodIds:originalFoodIds}){
- syncCustomProducts();syncCustomGuards();const preferred=new Set([...s.likes,...s.weekLikes,...s.customLikes.map(wishKey),...wishKeys()]);const available=Object.keys(food).filter(k=>(capability.mode==='generate'?(capability.foodIds.has(k)||(capability.customProducts&&customId(k)&&customAllowed(k))):originalFoodIds.has(k))&&allowed({name:food[k][0],ingredients:{[k]:1},time:0,equipment:[]}));available.sort((a,b)=>Number(preferred.has(b))-Number(preferred.has(a))||Number(baseFoodIds.has(b))-Number(baseFoodIds.has(a)));const ids=new Set(available.slice(0,120));
+function buildAIRequest(correction='',timeout=100000,capability={mode:'legacy',foodIds:originalFoodIds},{keepPreviousCatalog=false}={}){
+ syncCustomProducts();syncCustomGuards();
+ const canHeat=keepPreviousCatalog||s.equipment.some(x=>['Плита','Духовка','Микроволновка','Мультиварка','Аэрогриль'].includes(x));
+ const preferred=new Set([...s.likes,...s.weekLikes,...s.customLikes.map(wishKey),...wishKeys()]);const available=Object.keys(food).filter(k=>(canHeat||!heatRequired(k))&&(capability.mode==='generate'?(capability.foodIds.has(k)||(capability.customProducts&&customId(k)&&customAllowed(k))):originalFoodIds.has(k))&&allowed({name:food[k][0],ingredients:{[k]:1},time:0,equipment:[]}));available.sort((a,b)=>Number(preferred.has(b))-Number(preferred.has(a))||Number(baseFoodIds.has(b))-Number(baseFoodIds.has(a)));const ids=new Set(available.slice(0,120));
  const catalog=Object.fromEntries(Object.entries(food).filter(([id])=>ids.has(id)&&allowed({name:food[id][0],ingredients:{[id]:1},time:0,equipment:[]})).map(([id,f])=>{return [id,priceRow(id)]}));
  const profile={personal:null,store:s.store,stores:s.storeChoices,goal:s.children?'Обычное питание':s.goal,likes:s.likes.map(k=>food[k]?.[0]).filter(Boolean).concat(s.customLikes,extraItems().map(x=>x.name)).slice(0,60),customDislikes:[...new Set([...s.customDislikes,...s.weekCustomDislikes])].slice(0,60),adults:s.adults,children:s.children,servings:portions(),days:s.days,meals:s.meals,equipment:s.equipment,diet:s.diet,style:s.style,allergies:[...new Set([...s.allergies,...s.customAllergies.map(name=>food[wishKey(name)]?.[0]||name)])],dislikes:[...new Set([...s.dislikes,...s.weekDislikes,...customAllergenKeys(),...s.weekCustomDislikes.map(wishKey),...s.customDislikes.map(wishKey)])].filter(k=>ids.has(k)).slice(0,60),dislikeNames:[...new Set([...s.dislikes,...s.weekDislikes].map(k=>food[k]?.[0]).filter(Boolean).concat(s.customDislikes,s.weekCustomDislikes))].slice(0,60),pantry:[],mealPreferences:s.tasteWant.length||s.tasteAvoid.length?{want:weekTasteOptions.filter(x=>s.tasteWant.includes(x)),avoid:weekTasteOptions.filter(x=>s.tasteAvoid.includes(x))}:undefined,budget:s.budget,weeklyExtras:[],weeklyExtrasKnownCost:0,weeklyExtrasUnknownPrices:0,wishes:extraItems().map(x=>x.name),quantityLimits:baseLimits(quantityLimits(),ids),dailyQuantityLimits:baseLimits(dailyGuard,ids),servingQuantityLimits:baseLimits(servingGuard,ids)};
  const candidates=capability.mode==='select'?recipes.slice(0,builtinCount).map((r,id)=>({r,id})).filter(({r})=>s.meals.includes(r.type)&&allowed(r)&&Object.entries(r.ingredients).every(([k,v])=>Object.hasOwn(catalog,k)&&Number.isInteger(v)&&v<=(servingGuard[k]||0))).map(({r,id})=>({id,name:r.name,type:r.type,time:r.time,ingredients:r.ingredients})):null;
@@ -393,7 +395,9 @@ function recordJobProgress(ref,state,capability,payload,profileKey){
  }
 }
 async function durableWeekly(capability,signal,onProgress,retryRequested=false,checkOnly=false){
- const payload=buildAIRequest('',100000,capability);
+ // Older saved jobs must keep their original catalog when comparing the recovery key.
+ const payload=buildAIRequest('',100000,capability,{keepPreviousCatalog:!!serverJob&&serverJob.catalogPolicy!=='equipment-v1'});
+ if(!Object.keys(payload.catalog).length&&!serverJob)throw Error('Нет продуктов, подходящих под ваши ограничения. Проверьте профиль.');
  const profileKey=jobProfileKey(capability.base,payload);
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(profileKey));
  const fingerprint=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
@@ -403,7 +407,7 @@ async function durableWeekly(capability,signal,onProgress,retryRequested=false,c
  if(freshStart){
   if(capability.paused)throw Error(STAGING_PAUSED_MESSAGE);
   if(checkOnly)throw Error('Нет сохранённого подбора.');
-  serverJob={base:capability.base,token:Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join(''),fingerprint,createdAt:Date.now(),confirmed:false,status:'queued',done:0,total:payload.profile.days.length};
+  serverJob={base:capability.base,token:Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join(''),fingerprint,catalogPolicy:'equipment-v1',createdAt:Date.now(),confirmed:false,status:'queued',done:0,total:payload.profile.days.length};
   try{storeServerJob()}catch{serverJob=null;throw Error('Не удалось сохранить ключ восстановления. Разрешите локальное хранилище браузера.')}
  }
  const ref=serverJob;let state;
@@ -479,7 +483,12 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  if(aiBusy)return;
  if(!menuIsCurrent()){renderMenuConflict();return}
  const fromQuiz=s.view==='quiz',tab=fromQuiz?'shopping':s.view==='plan'?'plan':'shopping';
- if(familyIssue()){generationError=familyIssue();if(returnToWeek&&!serverJob){s.weeklySetup=true;s.step=LAST_STEP;s.view='quiz'}else s.view=tab;render();return}if(!portions()||!slots()||!s.storeChoices.length){generationError='заполните количество людей, дни, приёмы пищи и магазины';s.view=tab;render();return}
+ const inputIssue=familyIssue()||(!serverJob&&s.budget===0?'При бюджете 0 ₽ нельзя составить меню: для него нужны покупки. Укажите сумму больше нуля.':'');
+ if(inputIssue){
+  generationError=inputIssue;
+  if(returnToWeek&&!serverJob){s.weeklySetup=true;s.step=LAST_STEP;s.view='quiz'}else s.view=tab;
+  render();document.querySelector('.week-submit-error')?.focus();return;
+ }if(!portions()||!slots()||!s.storeChoices.length){generationError='заполните количество людей, дни, приёмы пищи и магазины';s.view=tab;render();return}
  generationTab=tab;generationError='';s.error='';
  aiBusy=true;aiError='';const token=++generationToken,startedAt=Date.now(),controller=new AbortController();generationController=controller;s.view=tab;generationStartedAt=Date.now();generationProgress='';generationDays=null;save();render();generationStatusTimer=setTimeout(()=>{if(token===generationToken&&aiBusy){const el=document.querySelector('#generation-status');if(el)el.textContent='Ещё ждём ответа. Пока оставьте вкладку открытой.'}},10000);
  try{
