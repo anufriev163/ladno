@@ -823,7 +823,14 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .week-keep-menu{margin-top:12px}
 .schedule-step .days .chip.on,.schedule-step .wide .choice.on{background:#e8efdf;border-color:#789564;color:#283d1c}
 .schedule-step .wide .choice.multiple.on::after{content:'✓';margin-inline-start:auto;color:#36562c;font-weight:800;flex:none}
-@media (max-width:380px){.schedule-step .days{gap:4px}.schedule-step .days .chip{padding-inline:3px}}
+@media (max-width:380px){
+ .schedule-step .days{gap:4px}
+ .schedule-step .days .chip{min-height:44px;padding-inline:3px}
+ .schedule-step .wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .schedule-step .wide .choice{min-height:44px;padding:8px 10px;gap:4px}
+ .schedule-step .question-heading{margin-bottom:16px}
+ .schedule-step h2{margin-top:20px;margin-bottom:10px}
+}
 </style></head><body><div id="app"></div><script>
 'use strict';
 const days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'], fullDays=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
