@@ -41,3 +41,14 @@ test('local checkbox changes are merged with different purchases made in another
  const result=merge(base,local,remote);
  assert.deepEqual(result,new Map([['rice',larger],['banana',mark],['eggs',mark]]));
 });
+
+test('tab conflict guard distinguishes meal settings, but not navigation or purchase marks',()=>{
+ const keys=profileSource.slice(profileSource.indexOf('const protectedMealSettings='),profileSource.indexOf('// Purchases are merged separately'));
+ const signature=profileSource.slice(profileSource.indexOf('function purchaseScope('),profileSource.indexOf('function menuIsCurrent('));
+ const stamp=new Function(keys+signature+'\nreturn menuStamp;')();
+ const menu={plan:[{id:0,day:1}],budget:4500,allergies:[],extras:[]};
+ assert.equal(stamp(menu),stamp({...menu,view:'shopping',checked:['rice'],checkedAmounts:{rice:{buy:500,unit:'г'}}}));
+ assert.notEqual(stamp(menu),stamp({...menu,budget:6200}));
+ assert.notEqual(stamp(menu),stamp({...menu,allergies:['Молоко']}));
+ assert.notEqual(stamp(menu),stamp({...menu,extras:[{id:'one'}]}));
+});

@@ -113,12 +113,21 @@ function syncStorageNotice(){
  main.prepend(box);
 }
 const app=document.querySelector('#app'), money=n=>Number(n).toLocaleString('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:2})+' ₽', esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),  portions=()=>s.adults+s.childDetails.reduce((n,x)=>n+(Number.isFinite(x.portion)?x.portion:1),0), slots=()=>s.days.length*s.meals.length;
-// Merge per-item changes for the same menu without syncing each tab's current screen.
+// A passive write from another tab must not roll back saved meal settings.
+const protectedMealSettings=[
+ 'profileComplete','children','days','meals','budget','store','storeChoices','localPriceBook',
+ 'diet','style','goal','equipment','healthRestriction','allergies','customAllergies','nutritionProfile',
+ 'likes','dislikes','customLikes','customDislikes','weekLikes','weekDislikes','weekCustomLikes',
+ 'weekCustomDislikes','tasteWant','tasteAvoid','extras','customFoods','excludedFoods',
+];
+// Purchases are merged separately so they can sync between tabs without a reload.
 let purchaseBaseline=null,observedMenuStamp=menuStamp(initialMenuState),staleMenu=false;
 function purchaseScope(state){
  return JSON.stringify([state.menuRevision||'',state.plan,state.aiRecipes||[],state.adults,state.childDetails||[]]);
 }
-function menuStamp(state){return state?purchaseScope(state):null}
+function menuStamp(state){
+ return state?JSON.stringify([purchaseScope(state),...protectedMealSettings.map(key=>state[key])]):null;
+}
 function menuIsCurrent(latest=storedMenuState()){
  if(!staleMenu&&menuStamp(latest)!==observedMenuStamp)staleMenu=true;
  return !staleMenu;
@@ -158,7 +167,7 @@ function save(){
    setPurchaseMarks(mergePurchaseMarks(purchaseBaseline.marks,purchaseMarks(s),purchaseMarks(latest)));
   }
   localStorage.setItem('ladno-v1',JSON.stringify(s));
-  observedMenuStamp=scope;
+  observedMenuStamp=menuStamp(s);
   purchaseBaseline={scope,marks:purchaseMarks(s)};
   setStorageUnsaved(false);return true;
  }catch{setStorageUnsaved(true);return false}

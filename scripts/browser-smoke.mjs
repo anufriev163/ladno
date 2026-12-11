@@ -256,7 +256,7 @@ try{
     const state={...fixture,days:[0],meals:['Завтрак'],budget:20000,plan:[fixture.plan[0]]};
     localStorage.setItem('ladno-v1',JSON.stringify(state));
    },seed);
-   await page.reload({waitUntil:'domcontentloaded'});await heading('Меню на неделю');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Меню на 1 день');
    await page.locator('.meal-open').click();await heading('Овсянка с бананом');
    await page.getByRole('button',{name:'Заменить блюдо',exact:true}).click();
    const replacement=await page.locator('h1').innerText();assert.notEqual(replacement,'Овсянка с бананом');
@@ -268,7 +268,7 @@ try{
     const state={...fixture,source:'ai',aiRecipes:[original],days:[0],meals:['Завтрак'],budget:20000,plan:[{...fixture.plan[0],id:builtinCount}]};
     localStorage.setItem('ladno-v1',JSON.stringify(state));
    },seed);
-   await page.reload({waitUntil:'domcontentloaded'});await heading('Меню на неделю');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Меню на 1 день');
    await page.locator('.meal-open').click();await heading('Овсянка с бананом');
    await page.getByRole('button',{name:'Заменить блюдо',exact:true}).click();
    await page.getByText('В этом меню нет другого подходящего блюда того же типа.',{exact:true}).waitFor();
@@ -278,11 +278,11 @@ try{
    await page.evaluate(fixture=>{
     localStorage.setItem('ladno-v1',JSON.stringify({...fixture,days:[0],meals:['Завтрак'],budget:20000,plan:[fixture.plan[0]]}));
    },seed);
-   await page.reload({waitUntil:'domcontentloaded'});await heading('Меню на неделю');
+   await page.reload({waitUntil:'domcontentloaded'});await heading('Меню на 1 день');
    const stale=await context.newPage();
    stale.on('pageerror',error=>errors.push(error.message));
    await stale.goto(base+'/');
-   await stale.getByRole('heading',{name:'Меню на неделю',exact:true}).waitFor();
+   await stale.getByRole('heading',{name:'Меню на 1 день',exact:true}).waitFor();
    await page.locator('.meal-open').click();
    await page.getByRole('button',{name:'Заменить блюдо',exact:true}).click();
    const newPlan=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).plan);
@@ -291,7 +291,7 @@ try{
    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).plan),newPlan);
    await stale.getByRole('heading',{name:'Данные изменились в другой вкладке'}).waitFor();
    await stale.getByRole('button',{name:'Открыть актуальные данные'}).click();
-   await stale.getByRole('heading',{name:'Меню на неделю',exact:true}).waitFor();
+   await stale.getByRole('heading',{name:'Меню на 1 день',exact:true}).waitFor();
    assert.deepEqual(await stale.evaluate(()=>s.plan),newPlan);
 
    // Removing local data in one tab must not be undone by another open tab.

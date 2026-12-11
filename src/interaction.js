@@ -11,7 +11,7 @@ function findFocus(key){if(!key||!app.querySelectorAll)return null;if(key.id)ret
 function setFocus(el){if(el?.focus){if(!el.matches?.('button,input,select,a,summary,[tabindex]'))el.setAttribute('tabindex','-1');try{el.focus({preventScroll:true})}catch{el.focus()}}}
 function renderMenuConflict(){
  if(app.querySelector('#reload-latest-menu'))return;
- app.innerHTML=head(false)+'<main class="tab-content narrow-page"><section class="storage-warning" aria-labelledby="menu-conflict-title"><h1 id="menu-conflict-title">Данные изменились в другой вкладке</h1><p>Обновите страницу, чтобы открыть актуальное меню и список покупок. Эта вкладка больше не записывает изменения.</p><button id="reload-latest-menu" type="button" class="primary full">Открыть актуальные данные</button></section></main>';
+ app.innerHTML=head(false)+'<main class="tab-content narrow-page"><section class="storage-warning" aria-labelledby="menu-conflict-title"><h1 id="menu-conflict-title">Данные изменились в другой вкладке</h1><p>Откройте актуальные данные, чтобы не потерять изменения из другой вкладки.</p><button id="reload-latest-menu" type="button" class="primary full">Открыть актуальные данные</button></section></main>';
  const button=app.querySelector('#reload-latest-menu');
  button.addEventListener('click',()=>location.reload());
  setFocus(button);
