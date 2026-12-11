@@ -211,12 +211,15 @@ try{
  await page.getByText('Профиль · один раз',{exact:true}).waitFor();
  if(desktop)for(let i=0;i<3;i++)await page.getByRole('button',{name:'Увеличить количество взрослых'}).click();
  await next();
- await page.locator('[data-key="healthRestriction"][data-val="Нет"]').click();
- await next();
+ await page.getByRole('heading',{name:'Что учесть в меню?'}).waitFor();
+ assert.equal(await page.locator('[data-key="healthRestriction"][data-val="Нет"]').getAttribute('aria-checked'),'true');
  const milk=page.locator('[data-key="allergies"][data-val="Молоко"]');
  // An accidental or autofilled draft must never become a saved allergy on Continue.
  const draftAllergy=page.locator('#custom-allergy');
  await draftAllergy.fill('случайная подстановка');
+ await milk.click();
+ assert.equal(await draftAllergy.inputValue(),'случайная подстановка');
+ await milk.click();
  await next();
  await page.locator('#allergy-draft-error').getByText(/Нажмите «Добавить»/).waitFor();
  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')).customAllergies),[]);
@@ -243,12 +246,22 @@ try{
  await scheduleHeading.waitFor();
  await page.getByText('Эта неделя',{exact:true}).waitFor();
  assert.equal(starts,0);
+ const mealsOptions=page.locator('.meal-options');
+ const dinner=mealsOptions.locator('[data-val="Ужин"]');
+ assert.equal(await dinner.isVisible(),false);
+ await mealsOptions.locator('summary').click();
+ await dinner.click();
+ assert.equal(await dinner.getAttribute('aria-pressed'),'false');
+ await dinner.click();
+ assert.equal(await dinner.getAttribute('aria-pressed'),'true');
+ await mealsOptions.locator('summary').click();
  if(desktop){
   await page.getByRole('button',{name:'Назад',exact:true}).click();
   await page.getByRole('button',{name:'Покупки',exact:true}).click();
   await page.getByRole('heading',{name:'Список покупок пока пуст',exact:true}).waitFor();
   await page.getByRole('button',{name:'Составить меню',exact:true}).click();
   await scheduleHeading.waitFor();
+  await mealsOptions.locator('summary').click();
   const gap=await page.evaluate(()=>{
    const meals=[...document.querySelectorAll('main.schedule-step [data-key="meals"]')];
    return document.querySelector('.footer .primary').getBoundingClientRect().top-meals.at(-1).getBoundingClientRect().bottom;

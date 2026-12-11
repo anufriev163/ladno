@@ -25,7 +25,7 @@ try{
  assert.deepEqual(errors,[],'The initial app must boot without newer built-ins');
  await page.locator('.welcome h1').waitFor();
  await next();await heading('На сколько человек готовим?');
- await next();await page.locator('[data-key="healthRestriction"][data-val="Нет"]').click();await next();
+ await next();await heading('Что учесть в меню?');
  const milk=page.locator('[data-key="allergies"][data-val="Молоко"]');
  await milk.click();await page.reload({waitUntil:'domcontentloaded'});
  assert.equal(await milk.getAttribute('aria-pressed'),'true');

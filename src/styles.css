@@ -865,3 +865,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .setup-options{margin-top:16px}
 .setup-options[open] h2{margin:18px 0 8px}
 .job-actions .link{display:block;width:100%;text-align:left}
+
+.setup-medical{margin-top:24px}
+.meal-options[open] .wide{padding-top:12px}
+.meal-selection{display:block;color:#546345;font-size:.8125rem;font-weight:400;margin:4px 0 0 1.25em;overflow-wrap:anywhere}
