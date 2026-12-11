@@ -246,14 +246,14 @@ function priceSources(b){const rows=b.filter(x=>priceMeta[x.k]&&!localQuote(x.k)
 const shoppingFilterKey='ladno-shopping-filter';
 let showOnlyUnbought=false;
 try{showOnlyUnbought=sessionStorage.getItem(shoppingFilterKey)==='remaining'}catch{}
+function shoppingCostAmount(rows){
+ const {cost,unpriced}=basketSummary(rows);
+ return !rows.length?'0 ₽':unpriced===rows.length?'Неизвестно':(unpriced?'От ':'≈ ')+money(cost).replace(/ (?=₽)/g,'\u00a0');
+}
 function shoppingCostView(rows){
  const visible=showOnlyUnbought?rows.filter(x=>!s.checked.includes(x.k)):rows;
- const {cost,unpriced}=basketSummary(visible);
- return {
-  label:showOnlyUnbought?'Осталось купить на':'Сумма по списку',
-  amount:visible.length===0?money(0):unpriced===visible.length?'Неизвестно':(unpriced?'От ':'≈ ')+money(cost),
-  note:showOnlyUnbought?'По всему списку: ':''
- };
+ const full=showOnlyUnbought&&rows.length?'Весь список: '+shoppingCostAmount(rows):'';
+ return {label:showOnlyUnbought?'Осталось купить на':'Сумма по списку',amount:shoppingCostAmount(visible),full};
 }
 function shopping(){
  const issue=s.plan.length&&auditPlan(s.plan);if(issue){reviewView('Покупки',issue);return}
@@ -263,9 +263,10 @@ function shopping(){
  const referenced=b.filter(x=>priceStatus(x.k)==='reference').length,stale=b.filter(x=>priceStatus(x.k)==='stale').length,manual=b.filter(x=>priceStatus(x.k)==='manual').length,expired=b.filter(x=>localQuoteStatus(x.k)==='manual-expired').length;
  const freshValue=b.reduce((n,x)=>n+(priceStatus(x.k)==='reference'?(x.price||0):0),0),coverage=cost>0?Math.min(100,Math.round(freshValue/cost*100)):0;
  const shownCost=shoppingCostView(b);
- const budgetText=(overBudget?(unpriced?'По известным ценам выше бюджета на ':'Выше бюджета на ')+money(cost-s.budget):unpriced?'Не все цены известны':'Остаток бюджета ≈ '+money(s.budget-cost)).replace(/ (?=₽)/g,'\u00a0');
+ const budgetDelta=overBudget?(unpriced?'По известным ценам выше бюджета на ':'Выше бюджета на ')+money(cost-s.budget):unpriced?'':'До лимита: ≈ '+money(s.budget-cost);
+ const budgetText=(budgetDelta+(unpriced?(budgetDelta?'. ':'')+'Без цены: '+unpriced+' из '+b.length+'.':'')).replace(/ (?=₽)/g,'\u00a0');
  const sources='<details class="info-details"><summary>Источники цен</summary><p>'+coverage+'% расчётной суммы · '+referenced+' из '+b.length+' позиций имеют ценовой ориентир из каталога пятёрочки за последние 7 дней. '+(stale?stale+' позиций — более старые ориентиры. ':'')+'Свои цены: '+manual+' из '+b.length+'. '+(expired?expired+' своих цен устарели и заменены справочными. ':'')+'Остальные позиции — оценки или неизвестные цены. Регион, наличие и цена на кассе автоматически не проверены.</p></details>';
- app.innerHTML=head(false)+'<main class="tab-content shopping-page"><div class="shopping-heading"><h1>Покупки</h1><p class="offline-readiness small-note" data-offline-readiness role="status" hidden></p></div>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small data-shopping-cost-label>'+shownCost.label+'</small><div class="amount" data-shopping-cost>'+shownCost.amount+'</div></div><button type="button" class="shopping-budget-row" data-act="budget-edit" aria-description="Изменить сумму"><span>Бюджет меню</span><b>'+money(s.budget)+' <span class="budget-chevron" aria-hidden="true">›</span></b></button><p class="budget-note '+(overBudget?'is-over-budget':'')+'"><span data-shopping-budget-context>'+shownCost.note+'</span>'+budgetText+(unpriced?'. Позиции без цены: '+unpriced:'')+'</p>'+'</div><section class="shopping-items" aria-label="Продукты">'+
+ app.innerHTML=head(false)+'<main class="tab-content shopping-page"><div class="shopping-heading"><h1>Покупки</h1><p class="offline-readiness small-note" data-offline-readiness role="status" hidden></p></div>'+resumeNotice()+'<div class="shopping-layout"><div class="summary shopping-summary"><div class="shopping-total"><small data-shopping-cost-label>'+shownCost.label+'</small><div class="amount" data-shopping-cost>'+shownCost.amount+'</div></div><button type="button" class="shopping-budget-row" data-act="budget-edit" aria-description="Изменить сумму"><span>Бюджет меню</span><b>'+money(s.budget)+' <span class="budget-chevron" aria-hidden="true">›</span></b></button><p class="budget-note '+(overBudget?'is-over-budget':'')+'">'+budgetText+'</p><p class="shopping-full-cost" data-shopping-full-cost'+(shownCost.full?'':' hidden')+'>'+shownCost.full+'</p>'+'</div><section class="shopping-items" aria-label="Продукты">'+
  ((s.allergies.length||s.customAllergies.length)?'<p class="small-note allergy-shopping-note" role="note">Проверьте состав и следы аллергенов на каждой упаковке.</p>':'')+'<div class="section-heading checklist-heading"><div><h2>Продукты</h2><span class="check-count" role="status">'+done+' из '+b.length+' куплено</span></div><button type="button" class="secondary copy-button" data-act="copy" aria-label="'+shoppingCopyLabel()+'"'+(!b.length||showOnlyUnbought&&done===b.length?' disabled':'')+'>Копировать</button></div><div class="shopping-progress"><progress value="'+done+'" max="'+Math.max(1,b.length)+'" aria-label="Куплено продуктов"></progress></div>'+
  '<div class="shopping-filter" role="group" aria-label="Что показать"><button type="button" class="secondary" data-act="shopping-filter" data-val="all" aria-pressed="'+!showOnlyUnbought+'">Все продукты</button><button type="button" class="secondary" data-act="shopping-filter" data-val="remaining" aria-pressed="'+showOnlyUnbought+'">Осталось купить</button></div>'+
  '<div class="notice shopping-empty"'+(b.length&&(!showOnlyUnbought||done!==b.length)?' hidden':'')+'><p role="status">'+(b.length?'Всё куплено.':'Покупать ничего не нужно.')+'</p>'+(b.length?'<button type="button" class="secondary" data-act="shopping-show-bought">Показать купленное</button>':'')+'</div>'+

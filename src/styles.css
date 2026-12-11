@@ -880,3 +880,6 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 
 .shopping-empty p{margin:0}
 .shopping-empty [data-act='shopping-show-bought']{margin-top:8px;min-height:44px}
+
+.shopping-full-cost{color:var(--ink);font-size:.875rem;font-weight:650;margin:10px 0 0}
+@media(max-width:599px){.shopping-page .shopping-summary .shopping-full-cost{grid-column:1/-1;margin:0;font-size:.8125rem}}

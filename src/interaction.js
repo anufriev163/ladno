@@ -107,10 +107,10 @@ function refreshPurchaseChecks(){
   setFocus(next||review||app.querySelector('[data-act="shopping-filter"][data-val="all"]'));
  }
  const shownCost=shoppingCostView(basket());
- const costLabel=app.querySelector('[data-shopping-cost-label]'),costAmount=app.querySelector('[data-shopping-cost]'),budgetContext=app.querySelector('[data-shopping-budget-context]');
+ const costLabel=app.querySelector('[data-shopping-cost-label]'),costAmount=app.querySelector('[data-shopping-cost]'),fullCost=app.querySelector('[data-shopping-full-cost]');
  if(costLabel)costLabel.textContent=shownCost.label;
  if(costAmount)costAmount.textContent=shownCost.amount;
- if(budgetContext)budgetContext.textContent=shownCost.note;
+ if(fullCost){fullCost.textContent=shownCost.full;fullCost.hidden=!shownCost.full}
  const count=app.querySelector('.check-count'),bar=app.querySelector('.shopping-progress progress');
  if(count)count.textContent=done+' из '+boxes.length+' куплено';
  if(bar){bar.max=Math.max(1,boxes.length);bar.value=done}

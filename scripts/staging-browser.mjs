@@ -511,6 +511,7 @@ try{
   assert.match(await page.locator('.budget-note').textContent(),/\d\u00a0₽/u,'The currency stays with the amount when wrapping');
   assert.equal(await page.getByRole('button',{name:/^Бюджет\s+.+₽$/u}).count(),1);
   assert.equal(await page.getByRole('button',{name:'Копировать список',exact:true}).count(),1);
+  const fullShoppingAmount=await page.locator('[data-shopping-cost]').textContent();
   const checkbox=page.locator('input[data-check="oats"]');
   const remaining=page.getByRole('button',{name:'Осталось купить',exact:true});
   const all=page.getByRole('button',{name:'Все продукты',exact:true});
@@ -521,6 +522,7 @@ try{
   assert.equal(await checkbox.isVisible(),false);
   assert.notEqual(await page.evaluate(()=>document.activeElement?.dataset.check),'oats');
   assert.match(await page.locator('.check-count').innerText(),/^1 из /);
+  assert.equal(await page.locator('[data-shopping-full-cost]').textContent(),'Весь список: '+fullShoppingAmount);
   await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedGroceries=text}}})});
   const firstProduct=await checkbox.locator('xpath=..').locator('.itemname').textContent();
   const remainingProducts=await page.locator('.grocery:not([hidden]) .itemname').allTextContents();
