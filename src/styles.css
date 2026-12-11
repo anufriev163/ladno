@@ -568,7 +568,7 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 @media(hover:hover) and (pointer:fine){.plan-page .meal-open:hover{background:#fff;color:var(--accent-ink)}.plan-page .refresh-pill:hover{background:var(--accent-hover)}}
 
 /* v16: one selected day; the full generated plan remains available via the week picker. */
-.week-picker{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin:0 0 20px;max-width:760px}
+.week-picker{display:grid;grid-template-columns:repeat(var(--week-day-count,7),minmax(0,1fr));gap:7px;margin:0 0 20px;max-width:760px}
 .week-day{display:flex;align-items:center;justify-content:center;min-height:48px;min-width:0;padding:8px 0;border-radius:13px;border:1px solid var(--surface-line);color:var(--accent-ink);background:#fff;font-size:.95rem;font-weight:600;line-height:1.2}
 .week-day.is-selected{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--accent-on-fill)}
 .week-day.unavailable{background:#f7f7f7;color:#888;opacity:.7;cursor:default;border-color:transparent}
@@ -876,3 +876,5 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .schedule-budget .budget-amount-entry{box-sizing:border-box;width:min(124px,45%);font-size:1.125rem;padding:0 10px;gap:4px;background:#fff}
 .schedule-budget .budget-amount-entry input{text-align:right}
 .schedule-budget~small{display:block;color:var(--muted);margin-top:8px}
+
+.plan-page .week-picker.short-week{width:min(100%,calc(var(--week-day-count)*68px))}
