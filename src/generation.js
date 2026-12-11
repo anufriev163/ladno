@@ -518,7 +518,7 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  const inputIssue=familyIssue()||(!serverJob&&s.budget===0?'При бюджете 0 ₽ нельзя составить меню: для него нужны покупки. Укажите сумму больше нуля.':'');
  if(inputIssue){
   generationError=inputIssue;
-  if(returnToWeek&&!serverJob){s.weeklySetup=true;s.step=LAST_STEP;s.view='quiz'}else s.view=tab;
+  if(returnToWeek&&!serverJob){s.weeklySetup=true;s.step=weeklyRetryStep();s.view='quiz'}else s.view=tab;
   render();document.querySelector('.week-submit-error')?.focus();return;
  }if(!portions()||!slots()||!s.storeChoices.length){generationError='заполните количество людей, дни, приёмы пищи и магазины';s.view=tab;render();return}
  generationTab=tab;generationError='';s.error='';
@@ -570,5 +570,5 @@ async function generateAI({retryRequested=false,checkOnly=false,returnToWeek=fal
  }
  generationError=e.message||'не удалось составить меню с ИИ. попробуйте ещё раз.';
  }
- finally{if(token===generationToken){clearTimeout(generationStatusTimer);generationController=null;s.lastGenerationSeconds=Math.round((Date.now()-startedAt)/100)/10;aiBusy=false;const backToBudget=returnToWeek&&!!generationError&&!serverJob&&generationError!==STAGING_LOGIN_MESSAGE;if(backToBudget){s.weeklySetup=true;s.step=LAST_STEP;s.view='quiz'}else s.view=generationTab||tab;s.editingQuiz=false;generationTab='';render();window.scrollTo(0,0);if(backToBudget)document.querySelector('.week-submit-error')?.focus()}}
+ finally{if(token===generationToken){clearTimeout(generationStatusTimer);generationController=null;s.lastGenerationSeconds=Math.round((Date.now()-startedAt)/100)/10;aiBusy=false;const backToWeeklyForm=returnToWeek&&!!generationError&&!serverJob&&generationError!==STAGING_LOGIN_MESSAGE;if(backToWeeklyForm){s.weeklySetup=true;s.step=weeklyRetryStep();s.view='quiz'}else s.view=generationTab||tab;s.editingQuiz=false;generationTab='';render();window.scrollTo(0,0);if(backToWeeklyForm)document.querySelector('.week-submit-error')?.focus()}}
 }

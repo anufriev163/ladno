@@ -23,7 +23,6 @@ assert.ok(engine,'Expected chromium or webkit');
 const isolated=process.argv.includes('--isolated');
 const paused=process.argv.includes('--paused');
 const quick=process.argv.includes('--quick');
-assert.ok(!quick||!paused,'Quick route tests actual fixture generation');
 const desktop=process.argv.includes('--desktop');
 const versionOffline=process.argv.includes('--version-offline');
 assert.ok(!versionOffline||isolated&&paused,'Version outage simulation requires a paused isolated build');
@@ -329,18 +328,30 @@ try{
  if(paused){
   const reason=versionOffline?/Не удалось подключиться к серверу ИИ/i:/ИИ-подбор на закрытом стенде выключен/i;
   await page.getByRole('alert').getByText(reason).waitFor();
-  await page.getByRole('heading',{name:'Сколько хотите потратить?',exact:true}).waitFor();
+  const retryHeading=quick?scheduleHeading:page.getByRole('heading',{name:'Сколько хотите потратить?',exact:true});
+  await retryHeading.waitFor();
+  assert.ok(await page.getByRole('button',{name:'Попробовать снова',exact:true}).isVisible());
   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
-  assert.equal(saved.budget,desktop?10000:4500); assert.equal(saved.adults,desktop?4:1);
+  assert.equal(saved.budget,quick?5100:desktop?10000:4500); assert.equal(saved.adults,desktop?4:1);
   assert.equal(saved.plan.length,0); assert.notEqual(saved.source,'local');
-  assert.deepEqual(saved.tasteWant,['Сладкое']);assert.deepEqual(saved.tasteAvoid,['Жареное']);
+  assert.deepEqual(saved.tasteWant,quick?[]:['Сладкое']);assert.deepEqual(saved.tasteAvoid,quick?[]:['Жареное']);
   assert.equal(starts,0);assert.equal(providerCalls,0);assert.equal(verificationCalls,0);
   if(versionOffline)assert.ok(trace.some(x=>x.path==='/version'&&x.status===503));
   assert.equal(trace.filter(x=>x.method==='POST'&&x.path.startsWith('/api/')).length,0);
+  if(quick){
+   const alert=page.locator('.week-submit-error');
+   assert.ok(await alert.evaluate(el=>document.activeElement===el));
+   await amount.fill('5200');
+   assert.equal(await alert.isVisible(),false);
+   await amount.press('Enter');
+   await alert.waitFor();
+   assert.equal(await amount.inputValue(),'5200');
+   await amount.fill('5100');
+  }
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.getByRole('heading',{name:'Сколько хотите потратить?',exact:true}).waitFor();
-  assert.equal(await amount.inputValue(),desktop?'10000':'4500');
-  for(let i=0;i<4;i++)await page.getByRole('button',{name:'Назад',exact:true}).click();
+  await retryHeading.waitFor();
+  assert.equal(await amount.inputValue(),quick?'5100':desktop?'10000':'4500');
+  for(let i=0;i<(quick?1:4);i++)await page.getByRole('button',{name:'Назад',exact:true}).click();
   await page.getByRole('button',{name:'Настройки',exact:true}).click();
   await checkSettings(page);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);
