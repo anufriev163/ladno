@@ -551,7 +551,9 @@ try{
   }
   await page.getByText('Всё куплено.',{exact:false}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Копировать оставшиеся продукты',exact:true}).isDisabled(),true);
-  await all.click();assert.equal(await checkbox.isVisible(),true);
+  await page.getByRole('button',{name:'Показать купленное',exact:true}).click();
+  assert.equal(await all.getAttribute('aria-pressed'),'true');
+  assert.equal(await checkbox.isVisible(),true);assert.equal(await checkbox.isChecked(),true);
   await page.getByRole('button',{name:'Настройки',exact:true}).click();
   await checkSettings(page);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpectedBrowserHosts,[]);

@@ -603,7 +603,6 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .shopping-summary .budget-adjust{color:var(--accent-ink);font-size:.875rem;min-height:44px}
 .shopping-page .shopping-summary .small-note{font-size:.8125rem;margin:10px 0 0}
 .shopping-progress{display:flex;align-items:center;gap:12px;margin:0 0 24px}
-.shopping-progress span{font-size:.8125rem;color:var(--accent-ink);font-weight:600;font-variant-numeric:tabular-nums}
 .shopping-progress progress{appearance:none;-webkit-appearance:none;display:block;flex:1;min-width:0;width:100%;height:8px;border:0;border-radius:8px;background:var(--accent-soft);color:var(--accent-fill);overflow:hidden}
 .shopping-progress progress::-webkit-progress-bar{background:var(--accent-soft);border-radius:8px}
 .shopping-progress progress::-webkit-progress-value{background:var(--accent-fill);border-radius:8px}
@@ -878,3 +877,6 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .schedule-budget~small{display:block;color:var(--muted);margin-top:8px}
 
 .plan-page .week-picker.short-week{width:min(100%,calc(var(--week-day-count)*68px))}
+
+.shopping-empty p{margin:0}
+.shopping-empty [data-act='shopping-show-bought']{margin-top:8px;min-height:44px}

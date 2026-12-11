@@ -101,17 +101,19 @@ function refreshPurchaseChecks(){
  if(empty)empty.hidden=boxes.length>0&&(!showOnlyUnbought||done!==boxes.length);
  if(showOnlyUnbought&&activeIndex>=0&&checked.has(active.dataset.check)){
   const remaining=box=>!checked.has(box.dataset.check);
-  setFocus(boxes.slice(activeIndex+1).find(remaining)||boxes.find(remaining)||app.querySelector('[data-act="shopping-filter"][data-val="all"]'));
+  const next=boxes.slice(activeIndex+1).find(remaining)||boxes.find(remaining);
+  const review=empty?.querySelector('[data-act="shopping-show-bought"]');
+  if(!next&&review)review.scrollIntoView({block:'nearest'});
+  setFocus(next||review||app.querySelector('[data-act="shopping-filter"][data-val="all"]'));
  }
  const shownCost=shoppingCostView(basket());
  const costLabel=app.querySelector('[data-shopping-cost-label]'),costAmount=app.querySelector('[data-shopping-cost]'),budgetContext=app.querySelector('[data-shopping-budget-context]');
  if(costLabel)costLabel.textContent=shownCost.label;
  if(costAmount)costAmount.textContent=shownCost.amount;
  if(budgetContext)budgetContext.textContent=shownCost.note;
- const count=app.querySelector('.check-count'),bar=app.querySelector('.shopping-progress progress'),percent=app.querySelector('.shopping-progress span');
+ const count=app.querySelector('.check-count'),bar=app.querySelector('.shopping-progress progress');
  if(count)count.textContent=done+' из '+boxes.length+' куплено';
  if(bar){bar.max=Math.max(1,boxes.length);bar.value=done}
- if(percent)percent.textContent=(boxes.length?Math.round(done/boxes.length*100):0)+'%';
  updateUndoMark();
 }
 function shoppingCopyLabel(){return showOnlyUnbought?'Копировать оставшиеся продукты':'Копировать список'}
@@ -157,7 +159,7 @@ app.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if
   history.replaceState({...history.state,detail,menuDay:s.menuDay},'');
  }
  render();window.scrollTo(0,0);return;
-}if(a==='swap')swap(Number(v));if(a==='regenerate'){await generateAI()}if(a==='shopping-filter'&&s.view==='shopping'){showOnlyUnbought=v==='remaining';try{sessionStorage.setItem(shoppingFilterKey,showOnlyUnbought?'remaining':'all')}catch{}refreshPurchaseChecks();return}if(a==='clearchecks'){s.checked=[];s.checkedAmounts={};purchaseBaseline=null;render()}if(a==='copy'&&s.view==='shopping')await copyShopping(b)});
+}if(a==='swap')swap(Number(v));if(a==='regenerate'){await generateAI()}if((a==='shopping-filter'||a==='shopping-show-bought')&&s.view==='shopping'){showOnlyUnbought=a==='shopping-filter'&&v==='remaining';try{sessionStorage.setItem(shoppingFilterKey,showOnlyUnbought?'remaining':'all')}catch{}refreshPurchaseChecks();if(a==='shopping-show-bought')setFocus(app.querySelector('[data-act="shopping-filter"][data-val="all"]'));return}if(a==='clearchecks'){s.checked=[];s.checkedAmounts={};purchaseBaseline=null;render()}if(a==='copy'&&s.view==='shopping')await copyShopping(b)});
 app.addEventListener('input',e=>{if(['profile-age','profile-height','profile-weight','profile-activity'].includes(e.target.id))updateNutritionPreview();if(e.target.id==='favorite-text'){saveFavorites(e.target.value);return}if(e.target.id==='search'){s.search=e.target.value;const k=currentPref(),el=document.querySelector('#foodchips');if(el&&k&&k!=='likes')el.innerHTML=foodResults(k);clearTimeout(searchTimer);const hint=document.querySelector('#food-search-status');if(hint)hint.textContent=''}if(['budgetnum','budget-amount'].includes(e.target.id))syncBudgetInput(e.target)});
 app.addEventListener('change',e=>{if(e.target.id==='local-price-id'){priceEditorId=e.target.value;priceEditorOpen=true;priceEditorError='';render();return}if(e.target.id==='profile-activity')updateNutritionPreview();if(e.target.dataset.childAge!==undefined){const x=s.childDetails[Number(e.target.dataset.childAge)];if(x){x.age=e.target.value;x.portion=x.age==='до 2 лет'?0:null;render()}return}if(e.target.dataset.childPortion!==undefined){const x=s.childDetails[Number(e.target.dataset.childPortion)];if(x){x.portion=e.target.value?Number(e.target.value):null;render()}return}if(e.target.dataset.check){const k=e.target.dataset.check,checked=e.target.checked;if(!menuIsCurrent()){renderMenuConflict();return}markPurchase(k,checked);
  const amount=s.checkedAmounts?.[k];lastLocalMark=checked&&showOnlyUnbought&&amount?{key:k,name:food[k][0],scope:purchaseScope(s),buy:amount.buy,unit:amount.unit}:null;if(s.view==='shopping'&&app.querySelector?.('.shopping-page'))refreshPurchaseChecks();else render()}});if(typeof window.addEventListener==='function')window.addEventListener('popstate',e=>{const r=e.state;if(!r?.nalegke)return;if(aiBusy){if(serverJob)detachGeneration();else{cancelGeneration();restoreWeekly()}}restoringHistory=true;try{s.view=['quiz','plan','shopping','settings','extras','profile','recipe','budget'].includes(r.view)?r.view:'settings';if(s.weeklySetup&&!r.weekly)restoreWeekly();s.weeklySetup=!!r.weekly&&!!s.weeklyBackup;s.weeklyTasteSkipped=s.weeklySetup&&r.skipTaste===true;if(s.profileComplete&&s.view==='quiz'&&!s.weeklySetup&&!r.editing){s.view='plan';s.step=0}else s.step=quizStep(Math.max(0,Math.min(LAST_STEP,Number(r.step)||0)));s.editingQuiz=!!r.editing;if(s.view==='budget'&&['settings','shopping','plan'].includes(r.budgetReturn)){budgetReturn=r.budgetReturn;s.budgetReturn=budgetReturn}detail=Number.isInteger(r.detail)?r.detail:-1;if(s.days.includes(r.menuDay))s.menuDay=r.menuDay;if(sheetHistoryId)closedSheets.add(sheetHistoryId);extraForm=!!r.extraForm&&!!r.sheetId&&!closedSheets.has(r.sheetId)&&(!r.extraEdit||s.extras.some(x=>x.id===r.extraEdit));sheetHistoryId=extraForm?r.sheetId:'';extraEdit=extraForm?r.extraEdit||'':'';extraBack=r.extraBack||'settings';if(r.extraForm&&!extraForm&&typeof history!=='undefined')history.replaceState({...r,extraForm:false,sheetId:'',extraEdit:''},'');s.search='';render();window.scrollTo(0,0)}finally{restoringHistory=false}});if(window.visualViewport){window.visualViewport.addEventListener('resize',syncViewport);window.visualViewport.addEventListener('scroll',syncViewport)}if(window.addEventListener)window.addEventListener('resize',syncViewport);app.addEventListener('focusin',()=>syncViewport());app.addEventListener('focusout',()=>{setTimeout(syncViewport,0)});render();
