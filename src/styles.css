@@ -869,3 +869,10 @@ html.keyboard-open{scroll-padding-bottom:var(--s4)}
 .setup-medical{margin-top:24px}
 .meal-options[open] .wide{padding-top:12px}
 .meal-selection{display:block;color:#546345;font-size:.8125rem;font-weight:400;margin:4px 0 0 1.25em;overflow-wrap:anywhere}
+
+.schedule-budget{margin-top:16px}
+.schedule-budget .budget-amount{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:0}
+.schedule-budget .budget-amount-label{margin:0;font-size:1rem;color:var(--ink);font-weight:650}
+.schedule-budget .budget-amount-entry{box-sizing:border-box;width:min(124px,45%);font-size:1.125rem;padding:0 10px;gap:4px;background:#fff}
+.schedule-budget .budget-amount-entry input{text-align:right}
+.schedule-budget~small{display:block;color:var(--muted);margin-top:8px}

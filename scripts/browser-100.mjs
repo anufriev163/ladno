@@ -38,6 +38,7 @@ const tests=[
   await p.locator('[data-key="days"][data-val="1"]').click();assert.ok(await act(p,'next').isEnabled());
  }],
  ['05','Без выбранного приёма пищи продолжить нельзя',quiz(3,{meals:['Завтрак']}),async p=>{
+  await p.locator('.meal-options summary').click();
   await p.locator('[data-key="meals"][data-val="Завтрак"]').click();assert.ok(await act(p,'next').isDisabled());
   await p.locator('[data-key="meals"][data-val="Перекусы"]').click();assert.ok(await act(p,'next').isEnabled());
  }],
@@ -115,13 +116,21 @@ const tests=[
   assert.equal(await p.locator('[data-val="remaining"]').getAttribute('aria-pressed'),'true');
   await checkbox(p).check();await act(p,'dismiss-mark').click();assert.ok((await state(p)).checked.includes('oats'));
  }],
- ['24','С расписания можно сразу к бюджету и обратно',quiz(3),async p=>{
-  await act(p,'week-budget').click();
-  await p.getByRole('heading',{name:'Сколько хотите потратить?',exact:true}).waitFor();
-  await reload(p);await act(p,'back').click();
-  await p.getByRole('heading',{name:'На какие дни готовим?',exact:true}).waitFor();
+ ['24','Расписание и бюджет на одном экране, вкусы доступны отдельно',quiz(3),async p=>{
+  const budget=p.locator('#budget-amount');
+  await budget.fill('101');
+  await act(p,'week-submit').click();
+  assert.equal(await budget.getAttribute('aria-invalid'),'true');
+  await budget.fill('6200');
+  await reload(p);
+  assert.equal(await budget.inputValue(),'6200');
   await act(p,'next').click();
   await p.getByRole('heading',{name:'Что хочется на этой неделе?',exact:true}).waitFor();
+  await act(p,'back').click();
+  assert.equal(await budget.inputValue(),'6200');
+  await p.evaluate(()=>{generateAI=async({returnToWeek})=>{window.quickResult={budget:s.budget,skipped:s.weeklyTasteSkipped,returnToWeek}}});
+  await budget.press('Enter');
+  assert.deepEqual(await p.evaluate(()=>window.quickResult),{budget:6200,skipped:true,returnToWeek:true});
  }],
  ['25','Детали меню, покупок и настройки не мешают основному потоку',seed,async p=>{
   const details=p.getByText('Подробнее о меню',{exact:true});

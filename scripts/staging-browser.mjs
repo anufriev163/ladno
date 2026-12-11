@@ -22,6 +22,8 @@ assert.ok(engine,'Expected chromium or webkit');
 
 const isolated=process.argv.includes('--isolated');
 const paused=process.argv.includes('--paused');
+const quick=process.argv.includes('--quick');
+assert.ok(!quick||!paused,'Quick route tests actual fixture generation');
 const desktop=process.argv.includes('--desktop');
 const versionOffline=process.argv.includes('--version-offline');
 assert.ok(!versionOffline||isolated&&paused,'Version outage simulation requires a paused isolated build');
@@ -71,7 +73,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   if(request.url!=='https://anymodel.org/v1/chat/completions'||request.method!=='POST'){unexpectedCalls++;return new Response('Blocked external request',{status:503})}
   const body=await request.json();assert.equal(body.model,'am/laguna-xs-2.1');assert.equal(request.headers.get('authorization'),'Bearer local-synthetic-provider-key');
   const sent=JSON.parse(body.messages[1].content).profile;
-  if(isolated)assert.deepEqual(sent.mealPreferences,{want:['Сладкое'],avoid:['Жареное']});
+  if(isolated)assert.deepEqual(sent.mealPreferences,quick?undefined:{want:['Сладкое'],avoid:['Жареное']});
   const day=sent.days[0];
   attempts.push(day);providerCalls++;await delay(isolated?1200:2300);
   if(failSixth&&day===5)return Response.json({}, {status:503});
@@ -268,6 +270,21 @@ try{
   });
   assert.ok(gap>=24,gap);
  }
+ const amount=page.locator('#budget-amount');
+ if(quick){
+  const submit=page.getByRole('button',{name:'Составить меню',exact:true});
+  assert.equal(await amount.inputValue(),'4500');
+  await amount.fill('101');
+  await submit.click();
+  assert.equal(await amount.getAttribute('aria-invalid'),'true');
+  assert.equal(starts,0);
+  await amount.fill('5100');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await scheduleHeading.waitFor();
+  assert.equal(await amount.inputValue(),'5100');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+  await amount.press('Enter');
+ }else{
  await next();
  assert.equal(await page.getByRole('searchbox').count(),0);
  await page.getByRole('heading',{name:'Что хочется на этой неделе?'}).waitFor();
@@ -281,7 +298,7 @@ try{
  await next();
  assert.equal(await page.getByText(/как используются данные/i).count(),0);
  await page.getByText(desktop?'4 человека, 7 дней':'1 человек, 7 дней',{exact:true}).waitFor();
- const amount=page.locator('#budget-amount'), slider=page.locator('#budgetnum');
+ const slider=page.locator('#budgetnum');
  assert.equal(await amount.getAttribute('step'),'100');
  assert.equal(await slider.getAttribute('step'),'100');
  await amount.fill('101');
@@ -308,6 +325,7 @@ try{
   assert.deepEqual(savedAgain.customAllergies,[]);assert.deepEqual(savedAgain.allergies,['Молоко']);
  }
  await page.locator('[data-act="next"]').click();
+ }
  if(paused){
   const reason=versionOffline?/Не удалось подключиться к серверу ИИ/i:/ИИ-подбор на закрытом стенде выключен/i;
   await page.getByRole('alert').getByText(reason).waitFor();
@@ -400,6 +418,7 @@ try{
   await page.locator('.plan-page .meal-open').first().waitFor({timeout:60000});
   const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('ladno-v1')));
   assert.equal(state.source,'ai');assert.equal(state.profileComplete,true);assert.deepEqual(state.allergies,['Молоко']);assert.equal(state.diet,'Без мяса');assert.equal(state.plan.length,21);assert.equal(state.aiRecipes.length,21);
+  if(quick){assert.equal(state.budget,5100);assert.deepEqual(state.tasteWant,[]);assert.deepEqual(state.tasteAvoid,[]);}
   if(recover){
    assert.equal(acks,0,'The finished menu renders while acknowledgement is still delayed');
    await page.locator('nav [data-val="shopping"]').click();
